@@ -38,8 +38,10 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderView(model: model, openTimeline: openTimeline, host: host) { store.shownHost = nil }
             if let host { HostLine(store: store, host: host) }
-            ScrollView { VStack(alignment: .leading, spacing: 0) { content(model, host: host, here: here) } }
-                .scrollBounceBehavior(.basedOnSize)
+            ScrollViewReader { proxy in
+                ScrollView { VStack(alignment: .leading, spacing: 0) { content(model, host: host, here: here, proxy: proxy) } }
+                    .scrollBounceBehavior(.basedOnSize)
+            }
             if let here {
                 Divider()
                 FooterView(totals: here.totals, openTimeline: openTimeline)
@@ -56,7 +58,7 @@ struct PopoverView: View {
     }
 
     /// Between the header and the footer: what scrolls.
-    @ViewBuilder private func content(_ model: PopoverModel, host: String?, here: PopoverModel.Live?) -> some View {
+    @ViewBuilder private func content(_ model: PopoverModel, host: String?, here: PopoverModel.Live?, proxy: ScrollViewProxy) -> some View {
         switch model.body {
         case .reading:
             ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(20)
@@ -68,7 +70,10 @@ struct PopoverView: View {
         case .live(let live):
             Divider()
             MemorySection(model: live.memory, disclosures: disclosures) { block in
-                guard withAnimation(Disclosures.animation(reduceMotion: reduceMotion), { disclosures.barClicked(block) }) else { return }
+                let animation = Disclosures.animation(reduceMotion: reduceMotion)
+                guard withAnimation(animation, { disclosures.barClicked(block) }) else { return }
+                // Below the fold on a short screen: the block's line is brought to the top.
+                withAnimation(animation) { proxy.scrollTo(block, anchor: .top) }
                 withAnimation { lit = block }
                 Task {
                     try? await Task.sleep(for: .seconds(1))
@@ -90,11 +95,13 @@ struct PopoverView: View {
         // Its figure is the bar's outside part: none without a bar.
         if !live.memory.segments.isEmpty {
             OutsideSection(model: live.memory, store: store, disclosures: $disclosures, highlighted: lit == .outside)
+                .id(Disclosures.Block.outside)
             Divider()
         }
         let dockerModel = DockerModel(store.dockerShown)
         if !dockerModel.isEmpty {
             DockerSection(model: dockerModel, vmMiB: live.memory.dockerMiB, disclosures: $disclosures, highlighted: lit == .docker)
+                .id(Disclosures.Block.docker)
             Divider()
         }
         RecentStrip(model: live.strip)
