@@ -14,8 +14,8 @@ package struct DockerModel: Equatable, Sendable {
         package let usage: String
     }
 
-    /// A part of the VM's bar, whose whole is the VM's size: what its process holds on the Mac,
-    /// the containers' and the VM's own, then what it may still take.
+    /// A part of the VM's bar, whose whole is the VM's size or its footprint, the larger: what its
+    /// process holds on the Mac, the containers' and the VM's own, then what it may still take.
     package struct Part: Equatable, Sendable {
         package enum Kind: Equatable, Sendable { case containers, vm, mayTake }
         package let kind: Kind
@@ -67,11 +67,12 @@ package struct DockerModel: Equatable, Sendable {
             switch (footprint, s.vm.memMiB) {
             case (let f?, let mem?):
                 onMac = "On the Mac \(g(f)) of a \(g(mem)) VM"
-                // Containers reported over the footprint are drawn up to it, with no VM itself.
-                let held = min(f, mem), used = min(containers, held)
+                // The footprint whole, past the VM's size too, as the line says it. Containers
+                // reported over it are drawn up to it, with no VM itself.
+                let used = min(containers, f), rest = max(0, mem - f)
                 bar = [Part(kind: .containers, mib: used, text: "containers \(g(used))"),
-                       Part(kind: .vm, mib: held - used, text: "the VM itself \(g(held - used))"),
-                       Part(kind: .mayTake, mib: mem - held, text: "may still take \(g(mem - held))")]
+                       Part(kind: .vm, mib: f - used, text: "the VM itself \(g(f - used))"),
+                       Part(kind: .mayTake, mib: rest, text: "may still take \(g(rest))")]
                     .filter { $0.kind == .containers || $0.mib > 0 }
             case (let f?, nil): onMac = "On the Mac \(g(f))"
             case (nil, let mem?): onMac = "A \(g(mem)) VM; its process was not found on the Mac"

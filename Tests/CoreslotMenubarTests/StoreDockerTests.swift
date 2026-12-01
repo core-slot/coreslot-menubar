@@ -80,13 +80,13 @@ import Testing
 
     // A container job runs, yet the VM bar has no part reserved by jobs and no line says a job
     // waits for Docker: coreslot's VM wait is not shown.
-    // Mutation: draw the VM itself as `free_est_mib` less the containers; it falls short of the VM, red.
+    // Mutation: draw the VM itself as `free_est_mib` less the containers; it falls short of the footprint, red.
     @Test func theVMBarIsWhatItsProcessHolds() async {
         let (_, store) = await store()
         let m = DockerModel(store.dockerShown)
-        #expect(m.bar.map(\.kind) == [.containers, .vm] && m.bar.reduce(0) { $0 + $1.mib } == 16009)
+        #expect(m.bar.map(\.kind) == [.containers, .vm] && m.bar.reduce(0) { $0 + $1.mib } == 16494)
         let lines = [m.onMac, m.freeInVM, m.note].compactMap { $0 } + m.bar.map(\.text)
-        #expect(lines == ["On the Mac 16.1 GiB of a 15.6 GiB VM", "14.4 GiB free in the VM", "containers 1.3 GiB", "the VM itself 14.4 GiB"])
+        #expect(lines == ["On the Mac 16.1 GiB of a 15.6 GiB VM", "14.4 GiB free in the VM", "containers 1.3 GiB", "the VM itself 14.8 GiB"])
     }
 
     // Mutation: say the age from 0 s (`>= 0`); the fresh reading carries "0 s ago", red.

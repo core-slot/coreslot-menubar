@@ -17,7 +17,7 @@ struct MemorySection: View {
     /// The block a bar part or legend item of this kind opens; outside's on this Mac only.
     private func block(_ kind: MemoryModel.Kind?) -> Disclosures.Block? {
         switch kind {
-        case .outside? where model.outsideList, .zone(docker: false, _)? where model.outsideList: .outside
+        case .outside? where model.outsideList, .zone(docker: false, _)? where model.outsideList, .compressed? where model.outsideList: .outside
         case .docker?, .zone(docker: true, _)?: .docker
         default: nil
         }
@@ -80,6 +80,7 @@ struct MemorySection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+                if let swap = model.swap { Text(swap).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
             }
             if let shortfall = model.shortfall {
                 Label(shortfall, systemImage: "exclamationmark.triangle")

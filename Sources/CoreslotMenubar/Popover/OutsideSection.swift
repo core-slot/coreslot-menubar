@@ -36,14 +36,15 @@ extension Store {
         scan(feed, doc, dockerVMPresent)
     }
 
-    private nonisolated static func scan(_ feed: Feed, _ doc: StatusDocument, _ dockerVMPresent: Bool) -> sending OutsideList? {
-        OutsideScan(table: feed.processTable, apps: feed.apps).scan(holds: doc.holds, tickets: doc.tickets, dockerVMPresent: dockerVMPresent)
+    private nonisolated static func scan(_ feed: Feed, _ doc: StatusDocument, _ dockerVMPresent: Bool, readsMemory: Bool = true) -> sending OutsideList? {
+        OutsideScan(table: feed.processTable, apps: feed.apps).scan(holds: doc.holds, tickets: doc.tickets, dockerVMPresent: dockerVMPresent, readsMemory: readsMemory)
     }
 
     /// The job check read again when the person answers, against the reading then: the list may
-    /// be 5 s old. An app no longer listed is left to `Quitting`'s `isTerminated`.
+    /// be 5 s old. An app no longer listed is left to `Quitting`'s `isTerminated`. The compressor
+    /// and swap are not read: the check needs the jobs only.
     private func runsNoJob(_ row: OutsideList.Row) -> Bool {
-        let refused: String? = if let doc = document, let list = Self.scan(feed, doc, MemoryBar.docker(dockerShown) != nil) {
+        let refused: String? = if let doc = document, let list = Self.scan(feed, doc, MemoryBar.docker(dockerShown) != nil, readsMemory: false) {
             list.rows.first { $0.app.processIdentifier == row.app.processIdentifier }?.runsJobs == true ? "\(row.name) now runs a coreslot job: it was not quit." : nil
         } else {
             "The process table could not be read: \(row.name) was not quit."
@@ -122,7 +123,8 @@ struct OutsideListView: View {
             if let next { Text(next.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if store.outsideUnread { Text("The process table could not be read.").foregroundStyle(.secondary) }
             if let list = store.outside {
-                let zones = list.zones(outsideMiB: outsideMiB)?.zones ?? []
+                Text(OutsideList.footprintNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                let zones = list.zones(outsideMiB: outsideMiB).zones
                 let rows = VStack(alignment: .leading, spacing: 3) {
                     ForEach(list.rows, id: \.app.processIdentifier) { row in
                         OutsideRowView(row: row, zone: zones.firstIndex { $0.pid == row.app.processIdentifier }, bar: next.map { list.bar(row, shortMiB: $0.shortMiB) },
@@ -130,10 +132,10 @@ struct OutsideListView: View {
                                        quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
                     }
                 }
-                ScrollsPast(count: list.rows.count, rowHeight: 20) { rows }
+                ScrollsPast(count: list.rows.count, rowHeight: 30) { rows }
                 Button { expanded.toggle() } label: {
                     HStack {
-                        ZoneSwatch(docker: false, zone: zones.firstIndex { $0.pid == nil })
+                        ZoneSwatch(docker: false, zone: zones.firstIndex { $0.pid == nil && !$0.compressed })
                         Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2)
                         Text(list.yours.name)
                         Spacer(minLength: 6)
@@ -154,12 +156,23 @@ struct OutsideListView: View {
                         .foregroundStyle(.secondary)
                     }
                 }
-                HStack {
-                    Text("System and other users")
-                    Spacer(minLength: 6)
-                    Text(Formatting.gib(list.remainder(outsideMiB: outsideMiB))).monospacedDigit()
+                if zones.contains(where: \.compressed), let s = list.system.compressor {
+                    HStack {
+                        RoundedRectangle(cornerRadius: 2).fill(Palette.compressed).frame(width: 8, height: 8)
+                        Text("Compressed memory, holding \(Formatting.gib(s.storedMiB))")
+                        Spacer(minLength: 6)
+                        Text(Formatting.gib(s.occupiedMiB)).monospacedDigit()
+                    }
+                    .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(.secondary)
+                if let rest = list.remainder(outsideMiB: outsideMiB) {
+                    HStack {
+                        Text("System and other users")
+                        Spacer(minLength: 6)
+                        Text(Formatting.gib(rest)).monospacedDigit()
+                    }
+                    .foregroundStyle(.secondary)
+                }
                 if let next, let covering = list.covering(shortMiB: next.shortMiB) {
                     Divider()
                     Text(covering).foregroundStyle(.secondary)
@@ -188,6 +201,7 @@ private struct OutsideRowView: View {
                 if !row.also.isEmpty {
                     Text("also " + row.also.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
+                Text(row.detail).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
             }
             Spacer(minLength: 6)
             if row.runsJobs {

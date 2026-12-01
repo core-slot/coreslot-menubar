@@ -63,7 +63,7 @@ private final class Reads: Sendable {
     // Mutation: read the table and the apps on the main actor (`Self.scan` for `offMain`); red.
     @Test func theOpenPopoverScansAndTheBarShowsZones() async throws {
         let (fake, app, me, reads) = (FakeCoreslot(), App(), getuid(), Reads())
-        let table = Table(entries: [ProcessEntry(pid: 500, ppid: 1, uid: me, name: "Code Editor", coalition: 5, footprint: 610 << 20)], reads: reads)
+        let table = Table(entries: [ProcessEntry(pid: 500, ppid: 1, uid: me, name: "Code Editor", coalition: 5, footprint: 610 << 20, resident: 610 << 20)], reads: reads)
         let store = fake.store(table: table, apps: { reads.see(); return [app] })
         await store.readOnce()
         store.setVisible(.popover, true)
@@ -71,7 +71,7 @@ private final class Reads: Sendable {
         #expect(reads.onMain.withLock { $0 } == [false, false])
         guard case .live(let live) = store.popover.body else { Issue.record("no live body"); return }
         let parts = live.memory.segments.filter { [.zone(docker: false, index: 0), .outside].contains($0.kind) }
-        #expect(parts.map(\.kind) == [.zone(docker: false, index: 0), .outside] && parts[0].hover == "Code Editor: about 0.6 GiB")
+        #expect(parts.map(\.kind) == [.zone(docker: false, index: 0), .outside] && parts[0].hover == "Code Editor: 0.6 GiB in RAM")
         #expect(abs(parts.map(\.fraction).reduce(0, +) - Double(live.memory.outsideMiB) / 49152) < 1e-12)
         store.setVisible(.popover, false)
         #expect(store.outsideLoop == nil && store.outside == nil)

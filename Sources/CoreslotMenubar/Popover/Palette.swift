@@ -8,6 +8,8 @@ enum Palette {
     /// Docker's slate.
     static let docker = Color(red: 0.42, green: 0.48, blue: 0.56)
     static let outside = Color.secondary.opacity(0.55)
+    /// The compressor's RAM: outside's grey, paler than its zones and its plain rest.
+    static let compressed = Color.secondary.opacity(0.3)
     /// Each zone's step from its family's tone, in order: lighter and darker in turn, all five
     /// apart, and none the tone itself, so the last zone stands apart from the plain rest.
     private static let steps = [1.5, -1, 2, -2, 1]
@@ -15,12 +17,14 @@ enum Palette {
     static func label(_ index: Int) -> Color { colors[index % colors.count] }
 
     /// A zone: its family's tone, outside's grey or Docker's slate, under white or black by its
-    /// step. `sharp`, while its own block is open, a step is 0.08, and Docker's 0.15: its slate is
-    /// darker and its zones narrow, so neighbours differ by 0.2 to 0.3 in lightness, still a grey
-    /// beside the jobs' colours; closed, 0.02, so the part reads as one.
+    /// step. Closed, a step is 0.04 in both: neighbours differ by 4 to 5 in L*, faint, and the
+    /// part still reads as one. `sharp`, while its own block is open, 0.1, and Docker's 0.15, its
+    /// zones narrow: neighbours differ by 11 to 13 in L*, Docker's by 19, still greys beside the
+    /// jobs' colours. Closed on a light popover the families' zones do not meet in lightness;
+    /// dark, or open, the slate's blue keeps them apart.
     static func zone(_ sketch: inout Sketcher, _ rect: CGRect, docker: Bool, index: Int, sharp: Bool) {
         sketch.fill(Path(rect), with: docker ? self.docker : outside)
-        let step = steps[index % steps.count] * (sharp ? (docker ? 0.15 : 0.08) : 0.02)
+        let step = steps[index % steps.count] * (sharp ? (docker ? 0.15 : 0.1) : 0.04)
         sketch.fill(Path(rect), with: (step > 0 ? Color.white : .black).opacity(abs(step)))
     }
 
@@ -29,6 +33,7 @@ enum Palette {
         case .hold(let c), .holdReserved(let c): label(c)
         case .outside, .zone(docker: false, _): outside
         case .docker, .zone(docker: true, _): docker
+        case .compressed: compressed
         case .used: coreslot
         case .reserved(let short): short ? .orange : coreslot
         case .room: Color.primary.opacity(0.07)
