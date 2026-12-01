@@ -7,8 +7,19 @@ extension NSRunningApplication: RunningApp {
 }
 
 extension Store {
-    /// What memory outside coreslot is made of, on this Mac: scanned when the list opens, then
-    /// every 5 s while it is open, never while it is closed.
+    /// Scans when the popover opens, then every 5 s, for the bar's zones and the list, open or
+    /// closed; never while the popover is closed.
+    func scanWhileOpen(_ open: Bool) {
+        outsideLoop?.cancel()
+        outsideLoop = !open ? nil : Task { [weak self] in
+            while !Task.isCancelled, let self {
+                scanOutside()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    /// What memory outside coreslot is made of, on this Mac. It reads the process table only.
     func scanOutside() {
         guard let doc = document else { return }
         let list = scanned(doc)
@@ -45,10 +56,10 @@ extension Store {
         quitting = q
         Log.actions.say("quit: \(called ? "terminate() called" : "nothing called") for \(row.name), pid \(row.app.processIdentifier)")
         guard called else { return }
-        // Force Quit is offered 10 s on, if the list is open then.
+        // Force Quit is offered 10 s on, if the popover is open then.
         Task {
             try? await Task.sleep(for: .seconds(Quitting.forceAfter))
-            if outsideOpen { scanOutside() }
+            if outsideLoop != nil { scanOutside() }
         }
     }
 
@@ -104,9 +115,10 @@ struct OutsideListView: View {
             if let next { Text(next.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if store.outsideUnread { Text("The process table could not be read.").foregroundStyle(.secondary) }
             if let list = store.outside {
+                let zones = list.zones(outsideMiB: outsideMiB)?.zones ?? []
                 let rows = VStack(alignment: .leading, spacing: 3) {
                     ForEach(list.rows, id: \.app.processIdentifier) { row in
-                        OutsideRowView(row: row, bar: next.map { list.bar(row, shortMiB: $0.shortMiB) },
+                        OutsideRowView(row: row, zone: zones.firstIndex { $0.pid == row.app.processIdentifier }, bar: next.map { list.bar(row, shortMiB: $0.shortMiB) },
                                        offer: store.quitting.offer(row.app, now: store.now),
                                        quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
                     }
@@ -114,6 +126,7 @@ struct OutsideListView: View {
                 if list.rows.count > 9 { ScrollView { rows }.frame(height: 9 * 20) } else { rows }
                 Button { expanded.toggle() } label: {
                     HStack {
+                        ZoneSwatch(docker: false, zone: zones.firstIndex { $0.pid == nil })
                         Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2)
                         Text(list.yours.name)
                         Spacer(minLength: 6)
@@ -147,19 +160,13 @@ struct OutsideListView: View {
             }
         }
         .font(.caption)
-        .task {
-            store.outsideOpen = true
-            defer { store.outsideOpen = false }
-            while !Task.isCancelled {
-                store.scanOutside()
-                try? await Task.sleep(for: .seconds(5))
-            }
-        }
     }
 }
 
+
 private struct OutsideRowView: View {
     let row: OutsideList.Row
+    let zone: Int?
     let bar: OutsideList.ShortBar?
     let offer: Quitting.Offer
     let quit: () -> Void
@@ -169,6 +176,7 @@ private struct OutsideRowView: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            ZoneSwatch(docker: false, zone: zone)
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.name).lineLimit(1).truncationMode(.middle)
                 if !row.also.isEmpty {

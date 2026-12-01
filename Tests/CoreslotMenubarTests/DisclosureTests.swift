@@ -35,4 +35,16 @@ import Testing
         d.popoverClosed()
         #expect(d == Disclosures())
     }
+
+    // Mutation: read the other block's state (`self[docker ? .outside : .docker]`); red.
+    // Mutation: sharpen every part while a block is open; the plain parts go sharp, red.
+    @Test(arguments: [Disclosures.Block.outside, .docker])
+    func eachFamilySharpensWithItsOwnBlock(_ block: Disclosures.Block) {
+        var d = Disclosures()
+        let (mine, other) = block == .docker ? (true, false) : (false, true)
+        #expect(!d.sharpens(.zone(docker: mine, index: 0)))
+        d.lineClicked(block)
+        #expect(d.sharpens(.zone(docker: mine, index: 2)) && !d.sharpens(.zone(docker: other, index: 2)))
+        #expect(!d.sharpens(.outside) && !d.sharpens(.docker))
+    }
 }

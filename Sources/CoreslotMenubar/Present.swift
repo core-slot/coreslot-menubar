@@ -152,6 +152,8 @@ enum Present {
         .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
         outside("outside", open: false),
         outside("outside-open", open: true),
+        // Lint short while the scan comes to more than the outside part, which stays plain.
+        outside("outside-short", open: false, headroomMiB: 20000),
         // 1.3 GiB short: the reserved part cut to free memory beside the reserve, in the warning tint.
         .init(name: "bar-shortfall", fixture: "v2-busy", change: {
             edit(&$0, "mem") { $0.merge(["headroom_mib": 10000, "room_mib": -1310, "free_mib": 0, "reserved_mib": 12492]) { $1 } }
@@ -236,6 +238,8 @@ enum Present {
                 store.hostNames = variant.hosts
                 store.setVisible(.popover, true)
                 await store.readOnce()
+                // As the open popover scans, at once rather than 5 s on, over the made-up process table.
+                store.scanOutside()
                 variant.seed?(store)
                 show(PopoverView(store: store, openTimeline: {}).environment(\.revealsRowActions, true).environment(\.opensByJob, variant.byJob)
                     .environment(\.opensOutside, variant.outside).environment(\.opensDocker, variant.dockerOpen),
@@ -563,16 +567,18 @@ enum Present {
     }
 
     /// The outside block, closed or open, over a made-up process table, against lint's 3.2 GiB
-    /// short; one app asked to quit 3 s ago and one 12 s ago, so "Quitting…" and "Force Quit…" show.
-    private static func outside(_ name: String, open: Bool) -> Variant {
-        .init(name: name, fixture: "v2-busy", change: { edit(&$0, "tickets") { if $0["label"] as? String == "lint@web-app" { $0["need_mib"] = 8000 } } },
-              docker: { _ in }, seed: { s in
-                  s.scanOutside()
-                  for (name, ago) in [("Team Chat", 3.0), ("Code Studio", 12.0)] {
-                      guard let row = s.outside?.rows.first(where: { $0.name == name }) else { continue }
-                      _ = s.quitting.quit(row.app, alert: OutsideList.quitAlert(row, holds: [], containers: 0, vmMiB: nil), now: s.now.addingTimeInterval(-ago)) { _ in true }
-                  }
-              }, outside: open)
+    /// short, with `headroomMiB`; one app asked to quit 3 s ago and one 12 s ago, so "Quitting…" and
+    /// "Force Quit…" show.
+    private static func outside(_ name: String, open: Bool, headroomMiB: Int? = nil) -> Variant {
+        .init(name: name, fixture: "v2-busy", change: { raw in
+            edit(&raw, "tickets") { if $0["label"] as? String == "lint@web-app" { $0["need_mib"] = 8000 } }
+            if let headroomMiB { edit(&raw, "mem") { $0["headroom_mib"] = headroomMiB } }
+        }, docker: { _ in }, seed: { s in
+            for (name, ago) in [("Team Chat", 3.0), ("Code Studio", 12.0)] {
+                guard let row = s.outside?.rows.first(where: { $0.name == name }) else { continue }
+                _ = s.quitting.quit(row.app, alert: OutsideList.quitAlert(row, holds: [], containers: 0, vmMiB: nil), now: s.now.addingTimeInterval(-ago)) { _ in true }
+            }
+        }, outside: open)
     }
 
     /// Edits the object at `key`, or each object of the array at `key`.

@@ -37,6 +37,15 @@ package struct DockerModel: Equatable, Sendable {
     /// "+N more" under the rows past `shown`.
     package var more: String?
     package var warnings: [String] = []
+    /// Each container's usage, and theirs together, for the bar's zones.
+    private var sizes: [Zone] = [], sizesMiB: Int64 = 0
+
+    /// The main bar's Docker part (`vmMiB`) in its largest containers, five at most, largest
+    /// first, as the rows; the rest is the VM itself. None where `split` has no line (the
+    /// containers report more than the footprint) or the containers come to more than the part.
+    package func zones(vmMiB: Int64) -> (zones: [Zone], restMiB: Int64)? {
+        split == nil ? nil : Zone.five(sizes, of: vmMiB, whole: sizesMiB)
+    }
 
     /// The most containers drawn, the biggest by usage first.
     package static let shown = 8
@@ -66,6 +75,7 @@ package struct DockerModel: Equatable, Sendable {
                 containers > f ? nil
                     : "of which containers about \(g(containers)); the VM itself about \(g(f - containers)): Linux's file cache and memory not yet given back to the Mac"
             }
+            (sizes, sizesMiB) = (s.containers.map { Zone(name: SafeText.display($0.name), mib: $0.usageMiB) }, containers)
             switch (footprint, s.vm.memMiB) {
             case (let f?, let mem?):
                 onMac = "On the Mac \(g(f)) of a \(g(mem)) VM"

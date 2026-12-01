@@ -7,14 +7,27 @@ enum Palette {
     static let coreslot = Color.indigo
     /// Docker's slate.
     static let docker = Color(red: 0.42, green: 0.48, blue: 0.56)
+    static let outside = Color.secondary.opacity(0.55)
+    /// Each zone's step from its family's tone, in order: lighter and darker in turn, all five
+    /// apart, and none the tone itself, so the last zone stands apart from the plain rest.
+    private static let steps = [1.5, -1, 2, -2, 1]
 
     static func label(_ index: Int) -> Color { colors[index % colors.count] }
+
+    /// A zone: its family's tone, outside's grey or Docker's slate, under white or black by its
+    /// step. `sharp`, while its own block is open, a step is 0.08; closed, 0.02, so the part reads
+    /// as one.
+    static func zone(_ sketch: inout Sketcher, _ rect: CGRect, docker: Bool, index: Int, sharp: Bool) {
+        sketch.fill(Path(rect), with: docker ? self.docker : outside)
+        let step = steps[index % steps.count] * (sharp ? 0.08 : 0.02)
+        sketch.fill(Path(rect), with: (step > 0 ? Color.white : .black).opacity(abs(step)))
+    }
 
     static func fill(_ kind: MemoryModel.Kind) -> Color {
         switch kind {
         case .hold(let c), .holdReserved(let c): label(c)
-        case .outside: Color.secondary.opacity(0.55)
-        case .docker: docker
+        case .outside, .zone(docker: false, _): outside
+        case .docker, .zone(docker: true, _): docker
         case .used: coreslot
         case .reserved(let short): short ? .orange : coreslot
         case .room: Color.primary.opacity(0.07)
@@ -49,6 +62,19 @@ enum Palette {
             x += 3
         }
         sketch.stroke(lines, with: color.opacity(0.85), lineWidth: 1)
+    }
+}
+
+/// A row's zone on the bar, as its open block draws it; the same room is kept for a row without one.
+struct ZoneSwatch: View {
+    let docker: Bool
+    let zone: Int?
+
+    var body: some View {
+        Sketch { context, size in
+            if let zone { Palette.zone(&context, CGRect(origin: .zero, size: size), docker: docker, index: zone, sharp: true) }
+        }
+        .frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2)).accessibilityHidden(true)
     }
 }
 

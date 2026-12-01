@@ -89,8 +89,8 @@ final class Store {
     /// The outside list's last scan; `outsideUnread` when the process table could not be listed.
     var outside: OutsideList?
     var outsideUnread = false
-    /// The list is open: it is scanned every 5 s, and only then.
-    @ObservationIgnored var outsideOpen = false
+    /// Scans every 5 s while the popover is open, and only then (`scanWhileOpen`).
+    @ObservationIgnored var outsideLoop: Task<Void, Never>?
     /// The apps asked to quit: "Quitting…", then "Force Quit…".
     var quitting = Quitting()
     /// Chosen in Settings: the `ssh` hosts shown under Machines, as typed; none by default.
@@ -208,7 +208,7 @@ final class Store {
         let interval = StatusSource.interval(visible: !visible.isEmpty)
         if on { refreshReport() }
         if on, surface == .popover { checkHolds() }
-        if surface == .popover { hostReader.setOpen(on) }
+        if surface == .popover { hostReader.setOpen(on); scanWhileOpen(on) }
         guard let source else { return }
         Task {
             await source.setInterval(interval)

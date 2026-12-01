@@ -1,5 +1,22 @@
 import Foundation
 
+/// One zone of a bar part, outside's or Docker's: what one row of its block takes. `pid` is an
+/// outside row's app, nil for the person's other processes and for a container.
+package struct Zone: Sendable, Equatable {
+    package let name: String
+    package let mib: Int64
+    package var pid: Int32?
+
+    /// The five largest of `all`, largest first, and what is left of `partMiB`, the part's plain
+    /// rest. Nil without any, or when `whole` (the five when not given) comes to more than the part.
+    static func five(_ all: [Zone], of partMiB: Int64, whole: Int64? = nil) -> (zones: [Zone], restMiB: Int64)? {
+        let top = Array(all.filter { $0.mib > 0 }.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5))
+        let sum = top.reduce(0) { $0 + $1.mib }
+        guard !top.isEmpty, (whole ?? sum) <= partMiB else { return nil }
+        return (top, partMiB - sum)
+    }
+}
+
 /// The bar of the whole machine from one `status` reading: only sums and differences of its keys,
 /// with Docker's VM taken from the slower `status --docker` reading when there is one. Left to
 /// right: outside, Docker, coreslot used, coreslot reserved beyond use, free for new commands,

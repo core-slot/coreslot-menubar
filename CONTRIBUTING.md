@@ -99,7 +99,8 @@ looking off, `record-off`; holds reserving more than the machine has, `shortfall
 degraded reason with control, bidirectional, zero-width and tag characters and a container hold,
 `untrusted`; more rows than the popover shows unscrolled, `many`; holds whose process the app
 cannot read, `unchecked`; the Docker block over `docker-ok.json` beside a container job, closed,
-`docker`, and open, `docker-open`; open, with twelve containers, `docker-many`, with another
+`docker`, and open, `docker-open`, the bar's Docker part in its containers' zones, muted, then
+sharp; open, with twelve containers, `docker-many`, with another
 engine, `docker-other-engine`, and with no Docker Desktop VM on the Apple hypervisor,
 `docker-not-running`; closed, with Docker not answering in time, `docker-no-answer` (the others answer
 `--docker` as a coreslot that does not know it); two hours of made-up record before the queue's moment, with waits and
@@ -113,7 +114,10 @@ now" zone; `quiet`, two quiet jobs running and a quiet waiting job; `watch-obser
 only watching at red; `watch-nobody`, every job marked do-not-stop at red; `bar-byjob`, the memory
 bar split by job beside Docker's VM; `bar-shortfall`, the jobs reserving more than is free; the
 outside block over a made-up process table, against the next job's shortfall, one app quitting
-and one offered Force Quit, closed, `outside`, and open, `outside-open`. `chips` shows every
+and one offered Force Quit, the bar's outside part in five zones, closed and muted, `outside`, and
+open and sharp, `outside-open`; closed, with the shortfall while the scan comes to more than the
+outside part, which stays plain, `outside-short`. Every popover name scans the made-up process
+table once, as the open popover does. `chips` shows every
 waiting reason's chip. `alert-stop`,
 `alert-cancel` and `alert-refused` show the stop confirmation (with a command line holding hidden
 characters), the cancel confirmation and the refusal over the queue, and `alert-start` the start

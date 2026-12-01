@@ -5,6 +5,8 @@ import SwiftUI
 /// what its VM takes of the Mac; open, the VM's own bar and the running containers.
 struct DockerSection: View {
     let model: DockerModel
+    /// The main bar's Docker part, whose zones the container rows' swatches show.
+    var vmMiB: Int64?
     @Binding var disclosures: Disclosures
     /// Lit for a moment when the main bar's Docker part opens it.
     var highlighted = false
@@ -65,8 +67,10 @@ struct DockerSection: View {
         if let note = model.note, note != model.headline {
             Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        let zones = vmMiB.flatMap { model.zones(vmMiB: $0)?.zones } ?? []
         ForEach(model.rows) { row in
             HStack(alignment: .firstTextBaseline, spacing: 8) {
+                ZoneSwatch(docker: true, zone: zones.firstIndex { $0.name == row.name })
                 VStack(alignment: .leading, spacing: 0) {
                     Text(row.name).lineLimit(1).truncationMode(.middle)
                     Text(row.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)

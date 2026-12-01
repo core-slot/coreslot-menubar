@@ -48,6 +48,19 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
         // Containers about 19.5 GiB of a 5.5 GiB footprint would contradict itself: no split line.
         // Mutation: no hide (the line with the VM itself about 0.0 GiB); red.
         #expect(m.split == nil)
+        // The bar's Docker part stays one tone. Mutation: clamp the containers to the part; red.
+        #expect(m.zones(vmMiB: 5632) == nil)
+    }
+
+    // Mutation: drop the rest (the VM itself); the sum misses the part, red.
+    // Mutation: zones whenever the split line shows, against the footprint, not the part the bar
+    // draws (cut to what outside has); red.
+    @Test func theBarsDockerPartInZonesOfItsContainers() throws {
+        let m = DockerModel(try reading())
+        let z = try #require(m.zones(vmMiB: 16494))
+        #expect(z.zones.map(\.name) == m.rows.map(\.name) && z.zones.map(\.mib) == [1128, 161, 12])
+        #expect(z.zones.reduce(0) { $0 + $1.mib } + z.restMiB == 16494 && z.restMiB == 16494 - 1301)
+        #expect(m.zones(vmMiB: 1300) == nil && m.zones(vmMiB: 1301)?.restMiB == 0)
     }
 
     // Mutation: show the footprint when `identified` is false; red.
