@@ -172,11 +172,11 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
     // Mutation: name coreslot's use without its reserve; red.
     @Test func theLegend() throws {
         let doc = try document("status-v2-busy.json")
-        #expect(try #require(MemoryBar(doc, dockerMiB: 5632)).legend.map(\.text) == [
+        #expect(try #require(MemoryBar(doc, dockerMiB: 5632)).legend().map(\.text) == [
             "outside 17.7 GiB", "Docker 5.5 GiB", "coreslot 9.2 GiB used + 3.0 GiB reserved", "free for new commands 4.6 GiB", "reserve 8.0 GiB",
         ])
         let idle = try #require(MemoryBar(try document("status-idle.json")))
-        #expect(!idle.legend.contains { $0.kind == .coreslot || $0.kind == .docker })
+        #expect(!idle.legend().contains { $0.kind == .coreslot || $0.kind == .docker })
     }
 
     // Mutation: drop the container note, or say "reserved more" at 0; red.

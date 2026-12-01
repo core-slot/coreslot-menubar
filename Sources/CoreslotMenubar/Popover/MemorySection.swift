@@ -2,6 +2,8 @@ import SwiftUI
 
 struct MemorySection: View {
     let model: MemoryModel
+    /// Points at the Docker block, for a click on the bar's Docker part or its legend item.
+    var showDocker: () -> Void = {}
     /// coreslot's block split by job, with its list under the bar; closed by a second click, by
     /// Escape, or with the popover, and not remembered.
     @State private var byJob = false
@@ -29,7 +31,11 @@ struct MemorySection: View {
                     .overlay {
                         GeometryReader { g in
                             Color.clear.contentShape(Rectangle()).onTapGesture { p in
-                                if Self.isCoreslot(at: p.x / max(1, g.size.width), segments) { byJob.toggle() }
+                                switch Self.kind(at: p.x / max(1, g.size.width), segments) {
+                                case .used?, .reserved?, .hold?, .holdReserved?: byJob.toggle()
+                                case .docker?: showDocker()
+                                default: break
+                                }
                             }
                         }
                     }
@@ -43,6 +49,8 @@ struct MemorySection: View {
                             Button { byJob.toggle() } label: { swatch }
                                 .buttonStyle(.plain)
                                 .accessibilityHint(byJob ? "Hides each job's part" : "Shows each job's part")
+                        } else if item.kind == .docker {
+                            Button(action: showDocker) { swatch }.buttonStyle(.plain).accessibilityHint("Points at the Docker block")
                         } else {
                             swatch
                         }
@@ -76,18 +84,13 @@ struct MemorySection: View {
         .onDisappear { (byJob, hovered) = (false, nil) }
     }
 
-    /// Whether the point at this fraction of the bar's width is in coreslot's block.
-    private static func isCoreslot(at x: Double, _ segments: [MemoryModel.Segment]) -> Bool {
+    /// The part at this fraction of the bar's width.
+    private static func kind(at x: Double, _ segments: [MemoryModel.Segment]) -> MemoryModel.Kind? {
         var end = 0.0
-        for s in segments {
+        return segments.first { s in
             end += s.fraction
-            guard x < end else { continue }
-            switch s.kind {
-            case .used, .reserved, .hold, .holdReserved: return true
-            default: return false
-            }
-        }
-        return false
+            return x < end
+        }?.kind
     }
 }
 

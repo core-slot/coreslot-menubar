@@ -1,7 +1,9 @@
 import Foundation
 
-/// The popover's Docker section as text: the VM line, a row per container, and a note when there
-/// is no figure to show. An engine's strings go through `SafeText`.
+/// The popover's Docker block as text: what the VM takes of the Mac, the VM's own bar, a row per
+/// container, and a note when there is no figure to show. An engine's strings go through
+/// `SafeText`. Three figures stay apart: the VM's footprint on the Mac, its size, and what Docker
+/// estimates is free inside it.
 package struct DockerModel: Equatable, Sendable {
     package struct Row: Equatable, Sendable, Identifiable {
         package var id: String { fullID }
@@ -12,7 +14,21 @@ package struct DockerModel: Equatable, Sendable {
         package let usage: String
     }
 
-    package var vm: String?
+    /// A part of the VM's bar, whose whole is the VM's size.
+    package struct Part: Equatable, Sendable {
+        package enum Kind: Equatable, Sendable { case containers, notReserved }
+        package let kind: Kind
+        package let mib: Int64
+        package let text: String
+    }
+
+    /// "On the Mac 5.5 GiB of a 12.0 GiB VM".
+    package var onMac: String?
+    /// "may still take 6.5 GiB more of the Mac"; nil when the VM has touched all of its size.
+    package var grow: String?
+    package var bar: [Part] = []
+    /// Docker's own estimate, `free_est_mib`: "7.4 GiB free in the VM".
+    package var freeInVM: String?
     package var rows: [Row] = []
     package var note: String?
     /// "+N more" under the rows past `shown`.
@@ -23,8 +39,8 @@ package struct DockerModel: Equatable, Sendable {
     package static let shown = 8
 
     /// Nothing was asked for, the coreslot does not know `--docker`, or Docker reading is `off`
-    /// (turned off, or not for this machine): the section is not drawn.
-    package var isEmpty: Bool { vm == nil && rows.isEmpty && note == nil && warnings.isEmpty }
+    /// (turned off, or not for this machine): the block is not drawn.
+    package var isEmpty: Bool { onMac == nil && bar.isEmpty && rows.isEmpty && note == nil && warnings.isEmpty }
 
     package init(_ reading: DockerReading?) {
         switch reading {
@@ -36,10 +52,22 @@ package struct DockerModel: Equatable, Sendable {
                 if s.state != "off" { note = Words.docker(state: s.state, reason: s.reason) }
                 return
             }
-            var parts = s.vm.memMiB.map { ["Docker VM " + Formatting.size($0)] } ?? ["Docker VM"]
-            if s.vm.identified, let f = s.vm.footprintMiB { parts.append("VM process " + Formatting.size(f)) }
-            if let free = s.freeEstMiB { parts.append("about " + Formatting.size(free) + " free") }
-            vm = parts.joined(separator: " · ")
+            let g = Formatting.gib
+            let footprint = s.vm.identified ? s.vm.footprintMiB : nil
+            switch (footprint, s.vm.memMiB) {
+            case (let f?, let mem?):
+                onMac = "On the Mac \(g(f)) of a \(g(mem)) VM"
+                if mem > f { grow = "may still take \(g(mem - f)) more of the Mac" }
+            case (let f?, nil): onMac = "On the Mac \(g(f))"
+            case (nil, let mem?): onMac = "A \(g(mem)) VM; its process was not found on the Mac"
+            case (nil, nil): break
+            }
+            if let mem = s.vm.memMiB {
+                let used = min(s.containers.reduce(0) { $0 + $1.usageMiB }, mem)
+                bar = [Part(kind: .containers, mib: used, text: "containers \(g(used))"),
+                       Part(kind: .notReserved, mib: mem - used, text: "not reserved \(g(mem - used))")]
+            }
+            freeInVM = s.freeEstMiB.map { "\(g($0)) free in the VM" }
             let biggest = s.containers.sorted { ($0.usageMiB, $1.name) > ($1.usageMiB, $0.name) }
             rows = biggest.prefix(Self.shown).map {
                 Row(fullID: $0.id, name: SafeText.display($0.name),
@@ -56,8 +84,7 @@ extension Words {
     /// What a `docker.state` other than `ok` says, with its `reason` where it has one.
     package static func docker(state: String, reason: String) -> String {
         switch (state, reason) {
-        // coreslot finds only Docker Desktop's VM on the Apple hypervisor, so Docker on Docker VMM reads as this too.
-        case ("not_running", _): "No Docker Desktop VM on the Apple hypervisor is running. Docker VMM, OrbStack and Colima are not read"
+        case ("not_running", _): "No Docker Desktop VM on the Apple hypervisor is running. OrbStack and Colima are not read"
         case ("other_engine", _): "Another Docker engine is running: there is no Docker Desktop VM to show"
         case ("no_reading", "deadline"): "Docker did not answer in time"
         case ("no_reading", "parse"): "Docker's answer could not be read"

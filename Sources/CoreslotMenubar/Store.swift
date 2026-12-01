@@ -341,7 +341,7 @@ final class Store {
             (docker, dockerAt) = (r, at)
             #if DEBUG
             let model = DockerModel(r)
-            Present.log("docker \(model.vm ?? model.note ?? "none") rows \(model.rows.count) \(model.more ?? "")")
+            Present.log("docker \(model.onMac ?? model.note ?? "none") rows \(model.rows.count) \(model.more ?? "")")
             #endif
         }
     }

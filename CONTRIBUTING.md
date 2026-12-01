@@ -98,7 +98,7 @@ nothing printed), `exit-64`, `exit-70`, `malformed` and `timeout`; the queue wit
 looking off, `record-off`; holds reserving more than the machine has, `shortfall`; labels and a
 degraded reason with control, bidirectional, zero-width and tag characters and a container hold,
 `untrusted`; more rows than the popover shows unscrolled, `many`; holds whose process the app
-cannot read, `unchecked`; the Docker section over `docker-ok.json`, `docker`, with twelve
+cannot read, `unchecked`; the Docker block over `docker-ok.json` beside a container job, `docker`, with twelve
 containers, `docker-many`, with another engine, `docker-other-engine`, and with no Docker
 Desktop VM on the Apple hypervisor, `docker-not-running` (the others answer
 `--docker` as a coreslot that does not know it); two hours of made-up record before the queue's moment, with waits and

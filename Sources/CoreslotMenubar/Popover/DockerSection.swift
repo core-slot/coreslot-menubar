@@ -1,16 +1,46 @@
 import CoreslotKit
 import SwiftUI
 
-/// Docker Desktop's VM and its running containers, from `coreslot status --docker`.
+/// Docker, a block of its own beside the memory bar, from `coreslot status --docker`: what its VM
+/// takes of the Mac, the VM's own bar, and the running containers.
 struct DockerSection: View {
     let model: DockerModel
+    /// Lit for a moment when the main bar's Docker part is clicked.
+    var highlighted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Docker").font(.subheadline.weight(.semibold))
-            if let vm = model.vm {
-                Text(vm).font(.callout.weight(.semibold)).monospacedDigit()
+            if let onMac = model.onMac {
+                Text(onMac).font(.callout.weight(.semibold)).monospacedDigit()
             }
+            if let grow = model.grow { Text(grow).font(.callout).foregroundStyle(.secondary).monospacedDigit() }
+            if !model.bar.isEmpty {
+                let total = Double(max(1, model.bar.reduce(0) { $0 + $1.mib }))
+                Sketch { context, size in
+                    var x: CGFloat = 0
+                    for part in model.bar {
+                        let rect = CGRect(x: x, y: 0, width: size.width * Double(part.mib) / total, height: size.height)
+                        x += rect.width
+                        context.fill(Path(rect), with: Self.color(part.kind))
+                    }
+                }
+                .frame(height: 8)
+                .clipShape(RoundedRectangle(cornerRadius: 3))
+                .accessibilityHidden(true)
+                FlowLayout {
+                    ForEach(model.bar, id: \.text) { part in
+                        HStack(spacing: 4) {
+                            RoundedRectangle(cornerRadius: 2).fill(Self.color(part.kind)).frame(width: 8, height: 8)
+                            Text(part.text)
+                        }
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            }
+            if let free = model.freeInVM { Text(free).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
             if let note = model.note {
                 Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -32,5 +62,13 @@ struct DockerSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .background(Palette.docker.opacity(highlighted ? 0.15 : 0))
+    }
+
+    private static func color(_ kind: DockerModel.Part.Kind) -> Color {
+        switch kind {
+        case .containers: Palette.docker
+        case .notReserved: Color.primary.opacity(0.07)
+        }
     }
 }

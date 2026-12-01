@@ -94,12 +94,15 @@ package struct MemoryBar: Sendable, Equatable {
 
     /// "outside 14.4 GiB · Docker 5.5 GiB · coreslot 11.5 GiB used + 6.6 GiB reserved · free for
     /// new commands 2.0 GiB · reserve 8.0 GiB"; coreslot's item only while it holds anything.
-    package var legend: [LegendItem] {
+    /// Docker's figure comes from the slower reading, `dockerAgeS` old: past 10 s its item says so,
+    /// "Docker 5.5 GiB · 40 s ago".
+    package func legend(dockerAgeS: Int64? = nil) -> [LegendItem] {
         let g = Formatting.gib
         let coreslot = mib(.used) > 0 || reservedMiB > 0
             ? "coreslot \(g(mib(.used))) used" + (reservedMiB > 0 ? " + \(g(reservedMiB)) reserved" : "") : nil
+        let age = dockerAgeS.flatMap { $0 > 10 ? " · \($0) s ago" : nil } ?? ""
         return [LegendItem(kind: .outside, text: "outside \(g(mib(.outside)))")]
-            + (segments.contains { $0.kind == .docker } ? [LegendItem(kind: .docker, text: "Docker \(g(mib(.docker)))")] : [])
+            + (segments.contains { $0.kind == .docker } ? [LegendItem(kind: .docker, text: "Docker \(g(mib(.docker)))" + age)] : [])
             + (coreslot.map { [LegendItem(kind: .coreslot, text: $0)] } ?? [])
             + [LegendItem(kind: .room, text: "\(Words.freeForNewCommands) \(g(mib(.room)))"), LegendItem(kind: .reserve, text: "reserve \(g(mib(.reserve)))")]
     }

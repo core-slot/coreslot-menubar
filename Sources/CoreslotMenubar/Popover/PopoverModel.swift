@@ -244,7 +244,7 @@ extension Store {
         m.jobs = MemoryBar.jobRows(doc.holds).map { .init(index: $0.index, color: colors[$0.index], label: $0.label, text: $0.text, note: $0.note) }
         m.inUse = Formatting.size(bar.segments.prefix { $0.kind != .reserved }.reduce(0) { $0 + $1.mib })
         m.ofMachine = "in use of \(Formatting.size(machine))"
-        m.legend = bar.legend.map { item in
+        m.legend = bar.legend(dockerAgeS: dockerAt.map { Int64(now.timeIntervalSince($0)) }).map { item in
             let kind: MemoryModel.Kind = switch item.kind {
             case .outside: .outside
             case .docker: .docker

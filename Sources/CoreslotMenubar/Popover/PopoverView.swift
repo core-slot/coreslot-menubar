@@ -12,6 +12,9 @@ extension EnvironmentValues {
 struct PopoverView: View {
     let store: Store
     let openTimeline: () -> Void
+    /// The Docker block lit for a moment: the popover does not scroll, so a click on the bar's
+    /// Docker part points at the block this way.
+    @State private var dockerLit = false
 
     var body: some View {
         let model = store.popover
@@ -27,14 +30,20 @@ struct PopoverView: View {
                 EmptyView()
             case .live(let live):
                 Divider()
-                MemorySection(model: live.memory)
+                MemorySection(model: live.memory) {
+                    withAnimation { dockerLit = true }
+                    Task {
+                        try? await Task.sleep(for: .seconds(1))
+                        withAnimation { dockerLit = false }
+                    }
+                }
                 WatchLineView(line: live.watch, store: store)
                 Divider()
                 ListsSection(store: store, live: live)
                 Divider()
                 let docker = DockerModel(store.dockerShown)
                 if !docker.isEmpty {
-                    DockerSection(model: docker)
+                    DockerSection(model: docker, highlighted: dockerLit)
                     Divider()
                 }
                 RecentStrip(model: live.strip)

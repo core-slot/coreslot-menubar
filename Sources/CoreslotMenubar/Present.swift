@@ -89,7 +89,8 @@ enum Present {
         }, result: exit3),
         .init(name: "many", change: many),
         .init(name: "unchecked", readable: false),
-        .init(name: "docker", docker: { _ in }),
+        // A container job and a plain one beside Docker's VM: the main bar's Docker part and the block.
+        .init(name: "docker", fixture: "v2-docker", docker: { _ in }),
         .init(name: "docker-many", docker: { raw in
             edit(&raw, "docker") { d in
                 d["containers"] = (1...12).map { ["id": String(format: "%064x", $0), "name": "service-\($0)-1", "image": "registry/service-\($0):1.\($0)", "project": "shop", "usage_mib": $0 * 90, "limit_mib": 16009] as [String: Any] }

@@ -12,11 +12,14 @@ final class FakeCoreslot: Sendable {
     private let recorded = Mutex<[[String]]>([])
     private let clock = Mutex(Date(timeIntervalSince1970: 1_794_600_000))
     private let telemetry: URL
+    /// What `status --json --docker` prints; nil answers as a coreslot that does not know it.
+    private let docker = Mutex<Data?>(nil)
+    static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../CoreslotKitTests/Fixtures")
 
     /// `fixture`: a status document of the Kit's fixtures, `status-NAME.json`, read with its
     /// `telemetry-NAME` when there is one.
     init(_ fixture: String = "v2-busy") {
-        let dir = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../CoreslotKitTests/Fixtures")
+        let dir = Self.fixtures
         doc = Mutex((try! JSONSerialization.jsonObject(with: Data(contentsOf: dir.appending(path: "status-\(fixture).json")))) as! [String: Any])
         telemetry = dir.appending(path: "telemetry-\(fixture)", directoryHint: .isDirectory)
     }
@@ -36,6 +39,9 @@ final class FakeCoreslot: Sendable {
         answers.withLock { $0[word] = RunResult(exitCode: code, stderr: Data(stderr.utf8)) }
     }
 
+    /// `status --docker` prints the Kit's fixture of this name.
+    func answerDocker(_ fixture: String) { docker.withLock { $0 = try! Data(contentsOf: Self.fixtures.appending(path: fixture)) } }
+
     var calls: [[String]] { recorded.withLock { $0 } }
     var now: Date { clock.withLock { $0 } }
     func advance(_ s: TimeInterval) { clock.withLock { $0 += s } }
@@ -44,7 +50,7 @@ final class FakeCoreslot: Sendable {
         let runner = Runner { [self] _, args, _, _ in
             switch args.first {
             case "version": return RunResult(exitCode: 0, stdout: Data("coreslot 0.14.0 (protocol formats: 2)".utf8))
-            case "status" where args.contains("--docker"): return RunResult(exitCode: 64)
+            case "status" where args.contains("--docker"): return docker.withLock { $0 }.map { RunResult(exitCode: 0, stdout: $0) } ?? RunResult(exitCode: 64)
             case "status": return RunResult(exitCode: 0, stdout: doc.withLock { try! JSONSerialization.data(withJSONObject: $0) })
             case "report": return RunResult(exitCode: 1)
             case let word?:
