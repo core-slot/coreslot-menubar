@@ -88,8 +88,7 @@ private let dockerProcesses = [
 
     // Docker Desktop is a row whatever its activation policy, less the VM while the bar draws it.
     // Mutation: leave the VM in Docker's row while the bar draws it; past outside, red.
-    // Mutation: count the remainder from the apps' rows only; red.
-    @Test func rowsAndTheRemainderAddUpToOutside() throws {
+    @Test func rowsOfAppsAndDockerDesktop() throws {
         let entries = dockerProcesses + [
             p(100, 1, 7, 1000), p(400, 1, 9, 100, "node"), p(401, 1, 9, 200, "node"), p(402, 1, 10, 50, "python3"),
             p(403, 1, 11, 30, "a"), p(404, 1, 12, 20, "b"), p(405, 1, 13, 10, "c"), p(406, 1, 14, 5, "d"),
@@ -101,9 +100,6 @@ private let dockerProcesses = [
         #expect(list.rows[1].isDocker && list.rows[1].quits)
         #expect(list.yoursTop == [.init(name: "node", mib: 300), .init(name: "python3", mib: 50), .init(name: "a", mib: 30),
                                   .init(name: "b", mib: 20), .init(name: "c", mib: 10)])
-        let outside: Int64 = 4000
-        #expect(list.rows.reduce(0) { $0 + $1.mib } + list.yours.mib + list.remainder(outsideMiB: outside) == outside)
-        #expect(list.remainder(outsideMiB: 1000) == 0)
         // Without Docker's part on the bar, the VM is in the row.
         #expect(try scan(entries, apps).rows.first { $0.isDocker }?.mib == 5500)
     }
@@ -220,6 +216,15 @@ private let dockerProcesses = [
         #expect(safari.detail == "in RAM 4.1 · compressed or in swap 18.4")
         let editor = try #require(try scan([p(100, 1, 7, 400, ram: 300), p(101, 100, 7, 100, ram: 300)], [App(100, "Code Editor")]).rows.first)
         #expect(editor.elsewhereMiB == 0 && editor.detail == "in RAM 0.6")
+    }
+
+    // "System and other users" as the bar counts: outside less the rows' and the person's other
+    // processes' memory in RAM and the compressor's RAM; the rows' footprints come to more.
+    // Mutation: the rest from the footprints (0 here); red.
+    @Test func theRestIsCountedInRAMAsTheBarIs() throws {
+        let list = try compressed()
+        #expect(list.remainder(outsideMiB: 50000) == 50000 - 19407 - 22016)
+        #expect(list.remainder(outsideMiB: segment) == 0)
     }
 
     // Mutation: the line whatever swap holds; red at 0.

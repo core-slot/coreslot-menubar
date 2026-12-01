@@ -205,8 +205,12 @@ package struct OutsideList {
 
     static func mib(_ bytes: Int64) -> Int64 { (bytes + (1 << 19)) >> 20 }
 
-    /// "System and other users": outside less every row above, never below 0.
-    package func remainder(outsideMiB: Int64) -> Int64 { max(0, outsideMiB - rows.reduce(0) { $0 + $1.mib } - yours.mib) }
+    /// "System and other users": outside less every row's memory in RAM, the person's other
+    /// processes' and the RAM the compressor occupies, never below 0, counted as the bar's zones
+    /// are: the rows' sizes include compressed and swapped memory and come to more than outside.
+    package func remainder(outsideMiB: Int64) -> Int64 {
+        max(0, outsideMiB - rows.reduce(0) { $0 + $1.ramMiB } - yours.ramMiB - max(0, system?.compressorMiB ?? 0))
+    }
 
     /// The bar's outside part by what it is made of: the five largest rows by memory in RAM, the
     /// person's other processes among them (`pid` nil), largest first; the RAM the compressor
