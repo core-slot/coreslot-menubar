@@ -17,11 +17,15 @@ All notable changes to this project are recorded here. The format follows
   the reserve can be set from the row (`coreslot trim --to`). Waiting rows show their reason as a
   chip and can be reordered by drag, started now, marked quiet or do-not-stop.
 - The memory bar shows coreslot as one block, split by job on a click. Its outside and Docker
-  parts are drawn in muted zones of what they are made of. Outside: the five largest apps or
-  process groups by memory in RAM, then the RAM the compressor occupies, then a plain rest.
-  Docker: the five largest containers, then the VM itself. The zones sharpen while their block is
-  open. A zone's name and size show under the pointer. Swap, which is on disk, is one line under
-  the legend while it is used. The watchdog line has a switch.
+  parts are drawn in zones of what they are made of, each in a muted hue of its family: outside's
+  around grey, Docker's around blue. Outside: the five largest apps or process groups by memory
+  in RAM, then the RAM the compressor occupies, then a plain rest. Docker: the five largest
+  containers, then the VM itself. The zones are faint while their block is closed and clear while
+  it is open, and the rows of an open block carry the same colours. A zone's name and size show
+  under the pointer. The watchdog line has a switch.
+- The memory header says it counts RAM ("41.6 GiB of 48 GiB RAM in use"). Swap is on disk, never
+  on the bar: while it is used, one line under the legend says "Swap on disk: 20.1 GiB (not
+  counted in RAM above)".
 - Outside coreslot, a block of its own, closed by default: one line with its size and, when the
   next job does not fit, how short it is ("Outside coreslot 39.3 GiB · 9.9 GiB short"). Open, it
   lists what outside is made of, against the next job's shortfall, with Quit for apps behind a
