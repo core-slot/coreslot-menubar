@@ -5,17 +5,34 @@ A macOS menu bar app for [coreslot](https://github.com/core-slot/coreslot).
 coreslot has no daemon and no window of its own. This app watches one machine's coreslot from the
 menu bar and shows:
 
-- what runs now, how much memory each command holds, and when it is expected to finish;
-- what waits, in queue order, why each one waits, and when the first in line is expected to start;
-- where the machine's memory is: coreslot's commands, what coreslot has set aside for their growth,
-  everything outside coreslot, what is free for new commands, and the reserve coreslot keeps back;
+- what runs now, how much memory each command uses, its peak and its reserve, and for how long it
+  has run;
+- what waits, in queue order, and why each one waits;
+- where the machine's memory is: everything outside coreslot and what it is made of, Docker's VM,
+  coreslot's commands and what they reserve beyond their use, what is free for new commands, and
+  the reserve coreslot keeps back;
+- whether the watchdog may stop a command, and which it would stop first;
+- other machines, read over `ssh`;
 - the last minutes to hours as a timeline.
 
-It can also withdraw a waiting request and stop a running command, each after a confirmation.
+From the popover it can withdraw, reorder, start now, mark and stop jobs, set a running job's
+reserve, switch the watchdog, and quit an app outside coreslot, each through coreslot's own
+commands, and the same on another machine. Withdrawing, stopping and quitting always ask first.
 
-The app is a reader. It never writes into coreslot's state directory, opens no network connection,
-and runs no program but the `coreslot` binary it found. Every number it shows is one coreslot
-reports, or is marked as a forecast.
+The app never writes into coreslot's state directory and opens no network connection of its own:
+it runs the `coreslot` binary it found and, for other machines, `/usr/bin/ssh`. Every number it
+shows is one coreslot reports, or is marked as a forecast.
+
+## Other machines
+
+Settings, Machines, lists `ssh` host names, none by default. While the popover is open each is read
+at most every 30 s with `ssh -o BatchMode=yes -o ConnectTimeout=5 … <host> 'coreslot status
+--json'`, and a click on its line shows that machine with the same actions. Each host needs:
+
+- key login without a prompt: `BatchMode` never asks for a password or accepts an unknown host
+  key, so log in once with `ssh <host>` in Terminal first;
+- coreslot 0.14 or later on its `PATH`, or in `/opt/homebrew/bin` or `~/.local/bin` there; an
+  older one is read, and says "update it" to an action it does not know.
 
 ## Requirements
 
