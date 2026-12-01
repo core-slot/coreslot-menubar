@@ -1,5 +1,5 @@
+import AppKit
 import CoreslotKit
-import Foundation
 import Observation
 
 /// The places that show the live view; while any is visible the view is at most 2 s behind.
@@ -25,13 +25,21 @@ struct Feed: Sendable {
     var signal: @Sendable (pid_t, Int32) -> Int32 = { kill($0, $1) == 0 ? 0 : errno }
     /// The choices made in Settings are kept in the app's defaults; a fixture keeps none.
     var keepsChoices = false
+    /// What the outside list is built from: the process table, and the session's apps. Only
+    /// `live` reads the real ones; by default nothing is listed, so no test can reach them.
+    var processTable: any ProcessTable = NoProcesses()
+    var apps: @MainActor @Sendable () -> [any RunningApp] = { [] }
 
     static let live = Feed(
         find: { chosen in
             chosen.map { Locate.find(override: $0, directories: [], path: nil) }
                 ?? Locate.find(override: nil, directories: Locate.standardDirectories, path: ProcessInfo.processInfo.environment["PATH"])
         },
-        runner: .process, keepsChoices: true)
+        runner: .process, keepsChoices: true, processTable: DarwinProcessTable(), apps: { NSWorkspace.shared.runningApplications })
+}
+
+private struct NoProcesses: ProcessTable {
+    func list() -> [ProcessEntry]? { [] }
 }
 
 /// The one store the views lay out. `CoreslotKit` decides; this only keeps what it says.
@@ -76,6 +84,13 @@ final class Store {
     }
     /// Why the last action failed, said under the lists until `until`.
     var failure: (text: String, until: Date)?
+    /// The outside list's last scan; `outsideUnread` when the process table could not be listed.
+    var outside: OutsideList?
+    var outsideUnread = false
+    /// The list is open: it is scanned every 5 s, and only then.
+    @ObservationIgnored var outsideOpen = false
+    /// The apps asked to quit: "Quitting…", then "Force Quit…".
+    var quitting = Quitting()
     /// Asks before an action: a standard alert; a test answers instead.
     @ObservationIgnored var ask: @MainActor (_ title: String, _ message: String, _ confirm: String) -> Bool = Confirm.ask
 
@@ -341,7 +356,7 @@ final class Store {
             (docker, dockerAt) = (r, at)
             #if DEBUG
             let model = DockerModel(r)
-            Present.log("docker \(model.vm ?? model.note ?? "none") rows \(model.rows.count) \(model.more ?? "")")
+            Present.log("docker \(model.onMac ?? model.note ?? "none") rows \(model.rows.count) \(model.more ?? "")")
             #endif
         }
     }

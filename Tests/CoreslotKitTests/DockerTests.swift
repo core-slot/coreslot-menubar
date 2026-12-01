@@ -19,10 +19,14 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
 }
 
 @Suite struct DockerModelTests {
-    // Mutation: drop the VM line's process part; red.
-    @Test func theVMLineAndOneRowPerContainer() throws {
+    // The VM's process has touched more than the VM's size here: nothing is left to grow.
+    // Mutation: say "still to grow" from `free_est_mib`; a line appears, red.
+    // Mutation: draw "not reserved" as the VM's whole size; the bar runs past the VM, red.
+    @Test func theBlocksLinesAndOneRowPerContainer() throws {
         let m = DockerModel(try reading())
-        #expect(m.vm == "Docker VM 15.6 GiB · VM process 16.1 GiB · about 14.4 GiB free")
+        #expect(m.onMac == "On the Mac 16.1 GiB of a 15.6 GiB VM" && m.grow == nil)
+        #expect(m.bar == [.init(kind: .containers, mib: 1301, text: "containers 1.3 GiB"), .init(kind: .notReserved, mib: 14708, text: "not reserved 14.4 GiB")])
+        #expect(m.freeInVM == "14.4 GiB free in the VM")
         #expect(m.rows.map(\.name) == ["ci-job-1", "shop-web-1", "shop-redis-1"])
         #expect(m.rows.map(\.detail) == ["ci/app:abc123", "shop-web · shop", "redis:7.4-alpine · shop"])
         #expect(m.rows[0].usage == "1.1 GiB of 4 GiB")
@@ -30,18 +34,31 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
         #expect(m.note == nil)
     }
 
+    // Mutation: say "still to grow" as the VM's whole size; red.
+    // Mutation: leave the containers' part uncut; "not reserved" goes below 0, red.
+    @Test func whatTheVMMayStillTakeOfTheMac() throws {
+        let m = DockerModel(try reading(docker { d in
+            d["vm"] = ["mem_mib": 12288, "identified": true, "footprint_mib": 5632]
+            d["containers"] = [[ "id": String(repeating: "a", count: 64), "name": "big", "image": "img", "project": "", "usage_mib": 20000, "limit_mib": 12288] as [String: Any]]
+        }))
+        #expect(m.onMac == "On the Mac 5.5 GiB of a 12.0 GiB VM" && m.grow == "may still take 6.5 GiB more of the Mac")
+        // Containers report more than the VM has: cut to it.
+        #expect(m.bar.map(\.mib) == [12288, 0])
+    }
+
     // Mutation: show the footprint when `identified` is false; red.
     @Test func anUnidentifiedVMHasNoFootprint() throws {
         let m = DockerModel(try reading(docker { d in
             d["vm"] = ["mem_mib": 16009, "identified": false, "footprint_mib": 16494]
         }))
-        #expect(m.vm == "Docker VM 15.6 GiB · about 14.4 GiB free")
+        #expect(m.onMac == "A 15.6 GiB VM; its process was not found on the Mac" && m.grow == nil)
+        #expect(m.bar.map(\.mib) == [1301, 14708])
     }
 
     // Mutation: say the reason of every state as the one of `no_reading`; red. `off` is in the
     // next test: nothing is drawn for it.
     @Test(arguments: [
-        ("not_running", "", "No Docker Desktop VM on the Apple hypervisor is running. Docker VMM, OrbStack and Colima are not read"),
+        ("not_running", "", "No Docker Desktop VM on the Apple hypervisor is running. OrbStack and Colima are not read"),
         ("other_engine", "", "Another Docker engine is running: there is no Docker Desktop VM to show"),
         ("no_reading", "deadline", "Docker did not answer in time"),
         ("no_reading", "parse", "Docker's answer could not be read"),
@@ -56,7 +73,7 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
             d["free_est_mib"] = NSNull()
             d["containers"] = [Any]()
         }))
-        #expect(m.vm == nil && m.rows.isEmpty)
+        #expect(m.onMac == nil && m.bar.isEmpty && m.rows.isEmpty)
         #expect(m.note == text)
     }
 

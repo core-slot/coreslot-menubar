@@ -1,0 +1,252 @@
+import Darwin
+import Foundation
+
+/// One process as the kernel lists it, with what the outside list reads of it.
+package struct ProcessEntry: Sendable, Equatable {
+    package let pid: Int32
+    package let ppid: Int32
+    package let uid: UInt32
+    /// The kernel's name for it (16 bytes), or its executable's file name where Docker's may be cut.
+    package let name: String
+    /// Its resource coalition (`proc_pidinfo` flavour 20); nil when that cannot be read.
+    package let coalition: UInt64?
+    /// `ri_phys_footprint`, in bytes; 0 when it cannot be read.
+    package let footprint: Int64
+
+    package init(pid: Int32, ppid: Int32, uid: UInt32, name: String, coalition: UInt64?, footprint: Int64) {
+        (self.pid, self.ppid, self.uid, self.name, self.coalition, self.footprint) = (pid, ppid, uid, name, coalition, footprint)
+    }
+}
+
+package protocol ProcessTable: Sendable {
+    /// Every process; nil when the table cannot be listed. Only reads.
+    func list() -> [ProcessEntry]?
+}
+
+/// An app of the person's session, as `NSWorkspace` lists it; the outside list quits only through it.
+package protocol RunningApp: AnyObject {
+    var processIdentifier: pid_t { get }
+    var localizedName: String? { get }
+    var bundleIdentifier: String? { get }
+    /// Its activation policy is `.regular`: it has a Dock icon and a menu bar.
+    var isRegular: Bool { get }
+    var isTerminated: Bool { get }
+    @discardableResult func terminate() -> Bool
+    @discardableResult func forceTerminate() -> Bool
+}
+
+/// What the memory outside coreslot is made of: one row per app with everything in its resource
+/// coalition, Docker Desktop, the person's other processes, and the rest as a remainder.
+package struct OutsideScan {
+    package static let dockerBundle = "com.docker.docker"
+    /// Docker's backend and the VM programs of its two backends, matched by file name as coreslot does.
+    static let dockerBackend = "com.docker.backend", dockerVMs: Set = ["com.apple.Virtualization.VirtualMachine", "com.docker.sailor"]
+
+    private let table: any ProcessTable
+    private let apps: () -> [any RunningApp]
+    private let uid: UInt32
+    private let me: Int32
+
+    /// `uid`: the person's, whose other processes are a row of their own; `me`: this app's pid.
+    package init(table: any ProcessTable, apps: @escaping () -> [any RunningApp], uid: UInt32 = getuid(), me: Int32 = getpid()) {
+        (self.table, self.apps, self.uid, self.me) = (table, apps, uid, me)
+    }
+
+    private enum Key: Hashable { case docker, coalition(UInt64), tree(Int32) }
+
+    /// Nil when the process table cannot be listed. The jobs' trees (live holds' and live tickets'
+    /// pids and every process under them) are in no row; an app whose group holds one is not quit.
+    /// `dockerVMPresent`: the bar draws Docker's VM, so its process leaves Docker's row.
+    package func scan(holds: [StatusDocument.Hold], tickets: [StatusDocument.Ticket], dockerVMPresent: Bool) -> OutsideList? {
+        guard let procs = table.list() else { return nil }
+        let byPID = Dictionary(procs.map { ($0.pid, $0) }) { a, _ in a }
+        let children = Dictionary(grouping: procs, by: \.ppid)
+        var jobs = Set<Int32>()
+        var stack = (holds.map(\.pid) + tickets.filter(\.live).compactMap(\.pid)).filter { (2...Int64(Int32.max)).contains($0) }.map { Int32($0) }
+        while let pid = stack.popLast() {
+            guard byPID[pid] != nil, jobs.insert(pid).inserted else { continue }
+            stack += children[pid, default: []].map(\.pid)
+        }
+        let apps = apps()
+        let dockerApp = apps.first { $0.bundleIdentifier == Self.dockerBundle }
+        let dockerCoalitions = Set(procs.filter { $0.name == Self.dockerBackend }.compactMap(\.coalition)
+            + [dockerApp.flatMap { byPID[$0.processIdentifier]?.coalition }].compactMap { $0 })
+        // Each app's group: its coalition, or where that cannot be read, its tree.
+        var members: [Key: [any RunningApp]] = [:]
+        if let dockerApp { members[dockerCoalitions.isEmpty ? .tree(dockerApp.processIdentifier) : .docker] = [dockerApp] }
+        for app in apps where app.isRegular && app !== dockerApp {
+            guard let p = byPID[app.processIdentifier] else { continue }
+            let key = p.coalition.map { dockerCoalitions.contains($0) ? Key.docker : .coalition($0) } ?? .tree(p.pid)
+            members[key, default: []].append(app)
+        }
+        func ancestors(_ pid: Int32) -> [Int32] {
+            var (out, at) = ([Int32](), Optional(pid))
+            while let p = at, out.count < 64, !out.contains(p) {
+                out.append(p)
+                at = byPID[p].map(\.ppid)
+            }
+            return out
+        }
+        func group(_ p: ProcessEntry) -> Key? {
+            if let c = p.coalition {
+                let key = dockerCoalitions.contains(c) ? Key.docker : .coalition(c)
+                if members[key] != nil { return key }
+            }
+            return ancestors(p.pid).lazy.map(Key.tree).first { members[$0] != nil }
+        }
+        let busy = Set(jobs.compactMap { byPID[$0].flatMap(group) })
+        var bytes: [Key: Int64] = [:], yours: [String: Int64] = [:]
+        for p in procs where !jobs.contains(p.pid) {
+            let key = group(p)
+            if dockerVMPresent, key == .docker, Self.dockerVMs.contains(p.name) { continue }
+            if let key { bytes[key, default: 0] += p.footprint } else if p.uid == uid { yours[p.name, default: 0] += p.footprint }
+        }
+        let rows = members.map { key, group in
+            // Named after the outermost app: none of its ancestors is another app of the group.
+            let sorted = group.sorted { $0.processIdentifier < $1.processIdentifier }
+            let pids = Set(sorted.map(\.processIdentifier))
+            let outer = sorted.first { !ancestors($0.processIdentifier).dropFirst().contains(where: pids.contains) } ?? sorted[0]
+            let docker = key == .docker || outer === dockerApp
+            let runsJobs = busy.contains(key)
+            return OutsideList.Row(
+                name: Self.name(outer), also: sorted.filter { $0 !== outer }.map(Self.name), mib: OutsideList.mib(bytes[key] ?? 0),
+                app: outer, isDocker: docker, runsJobs: runsJobs,
+                quits: !runsJobs && outer.processIdentifier != me && outer.bundleIdentifier != "com.apple.finder" && (outer.isRegular || docker))
+        }
+        let top = yours.map { OutsideList.Named(name: SafeText.display($0), mib: OutsideList.mib($1)) }
+        return OutsideList(
+            rows: rows.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) },
+            yours: .init(name: "Your other processes", mib: OutsideList.mib(yours.values.reduce(0, +))),
+            yoursTop: Array(top.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5)))
+    }
+
+    static func name(_ app: any RunningApp) -> String {
+        SafeText.display(app.localizedName ?? app.bundleIdentifier ?? "pid \(app.processIdentifier)")
+    }
+}
+
+/// The list under the bar's outside part, from one scan; the figures that depend on the reading
+/// (the remainder, the shortfall) are asked of it with the reading's numbers.
+package struct OutsideList {
+    package struct Row {
+        package let name: String
+        /// The other apps of its coalition, under its name.
+        package let also: [String]
+        package let mib: Int64
+        /// The instance the list was built from: the one quit, and only through `Quitting`.
+        package let app: any RunningApp
+        package let isDocker: Bool
+        /// Its group holds a process of a live hold or a live ticket.
+        package let runsJobs: Bool
+        /// Quit is offered: a `.regular` app or Docker Desktop, not Finder, not this app, running no job.
+        package let quits: Bool
+    }
+
+    package struct Named: Sendable, Equatable {
+        package let name: String
+        package let mib: Int64
+    }
+
+    package struct ShortBar: Sendable, Equatable {
+        /// 0 to 1 of the shortfall.
+        package let fill: Double
+        package let enoughAlone: Bool
+    }
+
+    /// Apps and Docker Desktop, largest first.
+    package let rows: [Row]
+    package let yours: Named
+    /// "Your other processes" by name, the five largest.
+    package let yoursTop: [Named]
+
+    static func mib(_ bytes: Int64) -> Int64 { (bytes + (1 << 19)) >> 20 }
+
+    /// "System and other users": outside less every row above, never below 0.
+    package func remainder(outsideMiB: Int64) -> Int64 { max(0, outsideMiB - rows.reduce(0) { $0 + $1.mib } - yours.mib) }
+
+    /// A row's thin bar, whose full width is the shortfall.
+    package func bar(_ row: Row, shortMiB: Int64) -> ShortBar {
+        ShortBar(fill: min(1, Double(row.mib) / Double(max(1, shortMiB))), enoughAlone: row.mib >= shortMiB)
+    }
+
+    /// The largest rows that offer Quit, until together they cover the shortfall: "Browser, Code
+    /// Editor and Chat together: about 9.3 GiB". Nil when no row offers Quit.
+    package func covering(shortMiB: Int64) -> String? {
+        var (names, sum) = ([String](), Int64(0))
+        for row in rows where row.quits && sum < shortMiB {
+            names.append(row.name)
+            sum += row.mib
+        }
+        guard !names.isEmpty else { return nil }
+        return Self.joined(names) + (names.count == 1 ? " alone" : " together") + ": about \(Formatting.gib(sum))"
+    }
+
+    /// "A", "A and B", "A, B and C".
+    static func joined(_ names: [String]) -> String {
+        names.count < 2 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names.last!
+    }
+
+    /// "Outside coreslot 14.4 GiB"; Docker's VM is not in it.
+    package static func header(outsideMiB: Int64) -> String { "Outside coreslot \(Formatting.gib(outsideMiB))" }
+
+    /// When the ticket `head` names needs more than `room_mib` (unclamped): "Next in line, lint,
+    /// needs 11.9 GiB; 2.0 GiB is free: 9.9 GiB short." Keys and their difference only: it says
+    /// nothing about when the job starts.
+    package static func next(_ doc: StatusDocument) -> (text: String, shortMiB: Int64)? {
+        guard let id = doc.head, let t = doc.tickets.first(where: { $0.id == id }), let room = doc.mem?.roomMiB, t.needMiB > room
+        else { return nil }
+        let free = room > 0 ? "\(Formatting.gib(room)) is free" : "nothing is free"
+        let short = t.needMiB - room
+        return ("Next in line, \(SafeText.display(LabelSplit(t.label).command)), needs \(Formatting.gib(t.needMiB)); \(free): \(Formatting.gib(short)) short.", short)
+    }
+}
+
+/// The live process table, read with `sysctl` and `proc_pidinfo`; nothing is written or signalled.
+/// Only the person's own processes are read further: another user's footprint is not readable.
+package struct DarwinProcessTable: ProcessTable {
+    package init() {}
+
+    package func list() -> [ProcessEntry]? {
+        // Room for 64 more than now; a table grown past that is read at the next scan, 5 s later.
+        var (mib, size) = ([CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0], 0)
+        guard sysctl(&mib, 4, nil, &size, nil, 0) == 0 else { return nil }
+        var procs = Array(repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride + 64)
+        size = procs.count * MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&mib, 4, &procs, &size, nil, 0) == 0, size > 0 else { return nil }
+        procs.removeLast(procs.count - size / MemoryLayout<kinfo_proc>.stride)
+        let me = getuid()
+        return procs.map { kp in
+            let (pid, uid) = (kp.kp_proc.p_pid, kp.kp_eproc.e_ucred.cr_uid)
+            var name = withUnsafeBytes(of: kp.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            guard uid == me else { return ProcessEntry(pid: pid, ppid: kp.kp_eproc.e_ppid, uid: uid, name: name, coalition: nil, footprint: 0) }
+            // The kernel cuts the name at 16 bytes, so Docker's programs are told by their path.
+            if name.count >= 15, (OutsideScan.dockerVMs + [OutsideScan.dockerBackend]).contains(where: { $0.hasPrefix(name) }) {
+                name = Self.path(pid).map { URL(filePath: $0).lastPathComponent } ?? name
+            }
+            return ProcessEntry(pid: pid, ppid: kp.kp_eproc.e_ppid, uid: uid, name: name, coalition: Self.coalition(pid), footprint: Self.footprint(pid))
+        }
+    }
+
+    private static func path(_ pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    /// `PROC_PIDCOALITIONINFO` (20, not in the public headers): the resource coalition's id
+    /// first, then the jetsam one and three reserved; any other answer is no coalition.
+    private static func coalition(_ pid: pid_t) -> UInt64? {
+        var ids = (UInt64(0), UInt64(0), UInt64(0), UInt64(0), UInt64(0))
+        let size = Int32(MemoryLayout.size(ofValue: ids))
+        guard proc_pidinfo(pid, 20, 0, &ids, size) == size else { return nil }
+        return ids.0
+    }
+
+    private static func footprint(_ pid: pid_t) -> Int64 {
+        var info = rusage_info_v0()
+        let ok = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V0, $0) == 0 }
+        }
+        return ok ? Int64(clamping: info.ri_phys_footprint) : 0
+    }
+}

@@ -1,15 +1,24 @@
 import Foundation
 
-/// The bar of the whole machine from one `status` reading: only sums and differences of its keys.
+/// The bar of the whole machine from one `status` reading: only sums and differences of its keys,
+/// with Docker's VM taken from the slower `status --docker` reading when there is one. Left to
+/// right: outside, Docker, coreslot used, coreslot reserved beyond use, free for new commands,
+/// the reserve; memory in use is one run from the left edge and ends where coreslot's use ends.
 package struct MemoryBar: Sendable, Equatable {
     package enum Kind: Sendable, Equatable {
-        /// A hold's footprint; the footprints add up to no more than memory in use.
-        case hold(name: String, label: String)
-        /// Memory in use less the footprints.
+        /// Memory in use less coreslot's footprints and Docker's VM.
         case outside
-        /// Inside the free memory: what coreslot set aside for the holds to grow into (from the
-        /// left), the room left for new commands, and the reserve (from the right).
-        case setAside, room, reserve
+        /// Docker's VM process, cut to what outside has.
+        case docker
+        /// coreslot's footprints together, cut to memory in use.
+        case used
+        /// `headroom_mib − reserve_mib − room_mib`, cut to what free memory has beside the reserve.
+        /// In the by-job split, what no hold accounts for.
+        case reserved
+        /// The by-job split: the hold at this index of the document's holds, its footprint and
+        /// what it reserves beyond it (`need_mib − footprint_mib`, never below 0).
+        case holdUsed(Int), holdReserved(Int)
+        case room, reserve
     }
 
     package struct Segment: Sendable, Equatable {
@@ -17,35 +26,99 @@ package struct MemoryBar: Sendable, Equatable {
         package let mib: Int64
     }
 
+    package struct LegendItem: Sendable, Equatable {
+        package enum Kind: Sendable, Equatable { case outside, docker, coreslot, room, reserve }
+        package let kind: Kind
+        package let text: String
+    }
+
+    /// One row of the list under the bar while it is split by job.
+    package struct JobRow: Sendable, Equatable {
+        /// The hold's index in the document's holds.
+        package let index: Int
+        package let label: String
+        package let text: String
+        package let note: String?
+    }
+
     /// Left to right; together they are the machine's memory.
     package let segments: [Segment]
-    /// `-room_mib` when the holds reserve more than the machine offers; the set-aside segment is
-    /// then cut to what free memory has.
+    /// The same bar with coreslot's two parts split per hold, in the holds' order: every hold's
+    /// use first, then every hold's reserve, so in use still ends at one point.
+    package let byJob: [Segment]
+    /// `-room_mib` when the holds reserve more than the machine offers; the reserved part is then
+    /// cut to what free memory has.
     package let shortfallMiB: Int64?
-    /// `headroom_mib − reserve_mib − room_mib` unclipped, for the legend: "set aside X, Y short".
-    package let setAsideMiB: Int64
+    /// `headroom_mib − reserve_mib − room_mib` unclipped, for the words: "reserved X, Y short".
+    package let reservedMiB: Int64
 
-    package init?(_ doc: StatusDocument) {
+    /// `dockerMiB`: the VM's footprint (`docker(_:)`), or nil to draw no Docker part.
+    package init?(_ doc: StatusDocument, dockerMiB: Int64? = nil) {
         guard let m = doc.mem, let machine = m.machineMiB, let headroom = m.headroomMiB,
               let reserve = m.reserveMiB, let room = m.roomMiB
         else { return nil }
         let free = min(max(0, headroom), machine)
         var left = machine - free
-        var segments = doc.holds.map { h in
+        let used = doc.holds.map { h in
             let f = min(h.footprintMiB, left)
             left -= f
-            return Segment(kind: .hold(name: h.name, label: h.label), mib: f)
+            return f
         }
-        segments.append(Segment(kind: .outside, mib: left))
+        let docker = dockerMiB.map { min(max(0, $0), left) }
         let reserveShown = min(reserve, free)
-        setAsideMiB = headroom - reserve - room
-        let setAside = min(max(0, setAsideMiB), free - reserveShown)
-        segments += [
-            Segment(kind: .setAside, mib: setAside),
-            Segment(kind: .room, mib: free - reserveShown - setAside),
-            Segment(kind: .reserve, mib: reserveShown),
-        ]
-        self.segments = segments
+        reservedMiB = headroom - reserve - room
+        let reserved = min(max(0, reservedMiB), free - reserveShown)
+        var budget = reserved
+        // Cut from the right under a shortfall: the last hold's part first.
+        let grown = doc.holds.map { h in
+            let r = min(max(0, h.needMiB - h.footprintMiB), budget)
+            budget -= r
+            return r
+        }
+        let outside = [Segment(kind: .outside, mib: left - (docker ?? 0))] + (docker.map { [Segment(kind: .docker, mib: $0)] } ?? [])
+        let rest = [Segment(kind: .room, mib: free - reserveShown - reserved), Segment(kind: .reserve, mib: reserveShown)]
+        segments = outside + [Segment(kind: .used, mib: used.reduce(0, +)), Segment(kind: .reserved, mib: reserved)] + rest
+        byJob = outside + used.enumerated().map { Segment(kind: .holdUsed($0), mib: $1) }
+            + grown.enumerated().map { Segment(kind: .holdReserved($0), mib: $1) }
+            + (budget > 0 ? [Segment(kind: .reserved, mib: budget)] : []) + rest
         shortfallMiB = room < 0 ? -room : nil
+    }
+
+    /// The VM's footprint on the Mac, from a reading that is `ok` and found the VM's process.
+    package static func docker(_ reading: DockerReading?) -> Int64? {
+        guard case .section(let s)? = reading, s.state == "ok", s.vm.identified else { return nil }
+        return s.vm.footprintMiB
+    }
+
+    private func mib(_ kind: Kind) -> Int64 { segments.first { $0.kind == kind }?.mib ?? 0 }
+
+    /// "outside 14.4 GiB · Docker 5.5 GiB · coreslot 11.5 GiB used + 6.6 GiB reserved · free for
+    /// new commands 2.0 GiB · reserve 8.0 GiB"; coreslot's item only while it holds anything.
+    /// Docker's figure comes from the slower reading, `dockerAgeS` old: past 10 s its item says so,
+    /// "Docker 5.5 GiB · 40 s ago".
+    package func legend(dockerAgeS: Int64? = nil) -> [LegendItem] {
+        let g = Formatting.gib
+        let coreslot = mib(.used) > 0 || reservedMiB > 0
+            ? "coreslot \(g(mib(.used))) used" + (reservedMiB > 0 ? " + \(g(reservedMiB)) reserved" : "") : nil
+        let age = dockerAgeS.flatMap { $0 > 10 ? " · \($0) s ago" : nil } ?? ""
+        return [LegendItem(kind: .outside, text: "outside \(g(mib(.outside)))")]
+            + (segments.contains { $0.kind == .docker } ? [LegendItem(kind: .docker, text: "Docker \(g(mib(.docker)))" + age)] : [])
+            + (coreslot.map { [LegendItem(kind: .coreslot, text: $0)] } ?? [])
+            + [LegendItem(kind: .room, text: "\(Words.freeForNewCommands) \(g(mib(.room)))"), LegendItem(kind: .reserve, text: "reserve \(g(mib(.reserve)))")]
+    }
+
+    /// "Reserved 6.6 GiB, 2.1 GiB short" under a shortfall.
+    package var shortfall: String? {
+        shortfallMiB.map { "Reserved \(Formatting.gib(reservedMiB)), \(Formatting.gib($0)) short" }
+    }
+
+    /// The list under the split bar: "3.1 GiB used · 1.1 GiB reserved more" per hold.
+    package static func jobRows(_ holds: [StatusDocument.Hold]) -> [JobRow] {
+        holds.enumerated().map { i, h in
+            let more = max(0, h.needMiB - h.footprintMiB)
+            return JobRow(index: i, label: SafeText.display(h.label),
+                          text: "\(Formatting.gib(h.footprintMiB)) used" + (more > 0 ? " · \(Formatting.gib(more)) reserved more" : ""),
+                          note: h.container == true ? "container: its memory is in Docker" : nil)
+        }
     }
 }

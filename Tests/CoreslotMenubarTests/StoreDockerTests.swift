@@ -66,3 +66,40 @@ import Testing
         #expect(store.docker != nil && store.dockerShown == nil, "ten minutes old")
     }
 }
+
+/// The Docker block and the main bar's Docker part over a container job's document.
+@MainActor @Suite struct DockerBlockTests {
+    private func store() async -> (FakeCoreslot, Store) {
+        let fake = FakeCoreslot("v2-docker")
+        fake.answerDocker("docker-ok.json")
+        let store = fake.store()
+        store.setVisible(.popover, true)
+        await store.readOnce()
+        return (fake, store)
+    }
+
+    // A container job runs, yet the VM bar has no part reserved by jobs and no line says a job
+    // waits for Docker: coreslot's VM wait is not shown.
+    // Mutation: draw the VM bar's second part as `free_est_mib` less the containers; it falls short
+    // of the VM, red.
+    @Test func theVMBarIsContainersAndNotReserved() async {
+        let (_, store) = await store()
+        let m = DockerModel(store.dockerShown)
+        #expect(m.bar.map(\.kind) == [.containers, .notReserved] && m.bar.reduce(0) { $0 + $1.mib } == 16009)
+        let lines = [m.onMac, m.grow, m.freeInVM, m.note].compactMap { $0 } + m.bar.map(\.text)
+        #expect(lines == ["On the Mac 16.1 GiB of a 15.6 GiB VM", "14.4 GiB free in the VM", "containers 1.3 GiB", "not reserved 14.4 GiB"])
+    }
+
+    // Mutation: say the age from 0 s (`>= 0`); the fresh reading carries "0 s ago", red.
+    // Mutation: say it from 10 s (`>= 10`); the 10 s old reading carries it, red.
+    // Mutation: never say the age; the 40 s old reading reads as fresh, red.
+    @Test func theDockerItemSaysItsAgePast10s() async {
+        let (fake, store) = await store()
+        let docker = { store.live?.memory.legend.first { $0.kind == .docker }?.text }
+        #expect(docker() == "Docker 16.1 GiB")
+        fake.advance(10)
+        #expect(docker() == "Docker 16.1 GiB")
+        fake.advance(30)
+        #expect(docker() == "Docker 16.1 GiB · 40 s ago")
+    }
+}

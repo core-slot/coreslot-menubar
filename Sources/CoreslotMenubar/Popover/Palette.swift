@@ -2,18 +2,31 @@ import SwiftUI
 
 /// Label colours, categorical: a label keeps its index for as long as the app knows it.
 enum Palette {
-    private static let colors: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .indigo, .mint, .brown, .cyan, .yellow]
+    /// Indigo is coreslot's own, so no label takes it.
+    private static let colors: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .mint, .brown, .cyan, .yellow]
+    static let coreslot = Color.indigo
+    /// Docker's slate.
+    static let docker = Color(red: 0.42, green: 0.48, blue: 0.56)
 
     static func label(_ index: Int) -> Color { colors[index % colors.count] }
 
     static func fill(_ kind: MemoryModel.Kind) -> Color {
         switch kind {
-        case .hold(let c): label(c)
-        case .holds(let c): label(c.first ?? 0)
+        case .hold(let c), .holdReserved(let c): label(c)
         case .outside: Color.secondary.opacity(0.55)
-        case .setAside(let short): short ? Color.orange.opacity(0.7) : Color.accentColor.opacity(0.3)
+        case .docker: docker
+        case .used: coreslot
+        case .reserved(let short): short ? .orange : coreslot
         case .room: Color.primary.opacity(0.07)
-        case .reserve: Color.secondary.opacity(0.3)
+        case .reserve: Color.gray.opacity(0.25)
+        }
+    }
+
+    /// The parts drawn hatched: what coreslot reserves beyond use.
+    static func hatched(_ kind: MemoryModel.Kind) -> Bool {
+        switch kind {
+        case .reserved, .holdReserved: true
+        default: false
         }
     }
 
