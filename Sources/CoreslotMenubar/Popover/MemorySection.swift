@@ -2,22 +2,25 @@ import SwiftUI
 
 struct MemorySection: View {
     let model: MemoryModel
-    let store: Store
-    /// Opens the Docker block, for a click on the bar's Docker part or its legend item.
-    var showDocker: () -> Void = {}
-    /// The list open under the bar, one at a time: coreslot's block split by job, or what outside
-    /// is made of. Closed by a second click, by Escape, or with the popover, and not remembered.
-    private enum Open { case byJob, outside }
-    @State private var open: Open?
+    /// Which of this Mac's blocks are open, for what the bar's parts and legend items read out.
+    var disclosures = Disclosures()
+    /// A click on the bar's outside or Docker part, or its legend item: opens or closes that block.
+    var barClicked: (Disclosures.Block) -> Void = { _ in }
+    /// Coreslot's block split by job, with its list under the bar. Closed by a second click, by
+    /// Escape, or with the popover, and not remembered.
+    @State private var byJob = false
     /// The job whose row the pointer is on: its two parts are outlined on the bar.
     @State private var hovered: Int?
     @Environment(\.opensByJob) private var opensByJob
-    @Environment(\.opensOutside) private var opensOutside
-    @Environment(\.dismiss) private var dismiss
 
-    private var byJob: Bool { open == .byJob }
-
-    private func toggle(_ list: Open) { open = open == list ? nil : list }
+    /// The block a bar part or legend item of this kind opens; outside's on this Mac only.
+    private func block(_ kind: MemoryModel.Kind?) -> Disclosures.Block? {
+        switch kind {
+        case .outside? where model.outsideList: .outside
+        case .docker?: .docker
+        default: nil
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -39,11 +42,10 @@ struct MemorySection: View {
                     .overlay {
                         GeometryReader { g in
                             Color.clear.contentShape(Rectangle()).onTapGesture { p in
-                                switch Self.kind(at: p.x / max(1, g.size.width), segments) {
-                                case .used?, .reserved?, .hold?, .holdReserved?: toggle(.byJob)
-                                case .outside? where model.outsideList: toggle(.outside)
-                                case .docker?: showDocker()
-                                default: break
+                                let kind = Self.kind(at: p.x / max(1, g.size.width), segments)
+                                switch kind {
+                                case .used?, .reserved?, .hold?, .holdReserved?: byJob.toggle()
+                                default: if let b = block(kind) { barClicked(b) }
                                 }
                             }
                         }
@@ -55,15 +57,14 @@ struct MemorySection: View {
                             Text(item.text)
                         }
                         if item.kind == .used {
-                            Button { toggle(.byJob) } label: { swatch }
+                            Button { byJob.toggle() } label: { swatch }
                                 .buttonStyle(.plain)
                                 .accessibilityHint(byJob ? "Hides each job's part" : "Shows each job's part")
-                        } else if item.kind == .outside, model.outsideList {
-                            Button { toggle(.outside) } label: { swatch }
+                        } else if let b = block(item.kind) {
+                            Button { barClicked(b) } label: { swatch }
                                 .buttonStyle(.plain)
-                                .accessibilityHint(open == .outside ? "Hides what it is made of" : "Shows what it is made of")
-                        } else if item.kind == .docker {
-                            Button(action: showDocker) { swatch }.buttonStyle(.plain).accessibilityHint("Opens the Docker block")
+                                .accessibilityValue(disclosures[b].state)
+                                .accessibilityHint(disclosures.hint(b))
                         } else {
                             swatch
                         }
@@ -79,23 +80,19 @@ struct MemorySection: View {
                     .foregroundStyle(.orange)
             }
             if byJob { JobList(jobs: model.jobs, hovered: $hovered) }
-            if open == .outside { OutsideListView(store: store, outsideMiB: model.outsideMiB, next: model.next, dismiss: { dismiss() }) }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background {
-            if open != nil {
-                Button("Close the list") { open = nil }
+            if byJob {
+                Button("Close the list") { byJob = false }
                     .keyboardShortcut(.cancelAction)
                     .opacity(0)
                     .accessibilityHidden(true)
             }
         }
-        .onAppear {
-            if opensByJob { (open, hovered) = (.byJob, 0) }
-            if opensOutside { open = .outside }
-        }
-        .onDisappear { (open, hovered) = (nil, nil) }
+        .onAppear { if opensByJob { (byJob, hovered) = (true, 0) } }
+        .onDisappear { (byJob, hovered) = (false, nil) }
     }
 
     /// The part at this fraction of the bar's width.

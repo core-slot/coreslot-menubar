@@ -24,6 +24,9 @@ package struct DockerModel: Equatable, Sendable {
 
     /// "On the Mac 5.5 GiB of a 12.0 GiB VM".
     package var onMac: String?
+    /// What the footprint holds, from the same reading: "of which containers about 0.3 GiB; the VM
+    /// itself about 1.9 GiB: …"; nil without a footprint.
+    package var split: String?
     /// "may still take 6.5 GiB more of the Mac"; nil when the VM has touched all of its size.
     package var grow: String?
     package var bar: [Part] = []
@@ -57,6 +60,11 @@ package struct DockerModel: Equatable, Sendable {
             }
             let g = Formatting.gib
             let footprint = s.vm.identified ? s.vm.footprintMiB : nil
+            let containers = s.containers.reduce(0) { $0 + $1.usageMiB }
+            // `gib` clamps at 0: containers may report more than the footprint.
+            split = footprint.map {
+                "of which containers about \(g(containers)); the VM itself about \(g($0 - containers)): Linux's file cache and memory not yet given back to the Mac"
+            }
             switch (footprint, s.vm.memMiB) {
             case (let f?, let mem?):
                 onMac = "On the Mac \(g(f)) of a \(g(mem)) VM"
@@ -66,7 +74,7 @@ package struct DockerModel: Equatable, Sendable {
             case (nil, nil): break
             }
             if let mem = s.vm.memMiB {
-                let used = min(s.containers.reduce(0) { $0 + $1.usageMiB }, mem)
+                let used = min(containers, mem)
                 bar = [Part(kind: .containers, mib: used, text: "containers \(g(used))"),
                        Part(kind: .notReserved, mib: mem - used, text: "not reserved \(g(mem - used))")]
             }

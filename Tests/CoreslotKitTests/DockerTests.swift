@@ -25,6 +25,7 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
     @Test func theBlocksLinesAndOneRowPerContainer() throws {
         let m = DockerModel(try reading())
         #expect(m.onMac == "On the Mac 16.1 GiB of a 15.6 GiB VM" && m.grow == nil)
+        #expect(m.split == "of which containers about 1.3 GiB; the VM itself about 14.8 GiB: Linux's file cache and memory not yet given back to the Mac")
         #expect(m.bar == [.init(kind: .containers, mib: 1301, text: "containers 1.3 GiB"), .init(kind: .notReserved, mib: 14708, text: "not reserved 14.4 GiB")])
         #expect(m.freeInVM == "14.4 GiB free in the VM")
         #expect(m.rows.map(\.name) == ["ci-job-1", "shop-web-1", "shop-redis-1"])
@@ -44,6 +45,8 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
         #expect(m.onMac == "On the Mac 5.5 GiB of a 12.0 GiB VM" && m.grow == "may still take 6.5 GiB more of the Mac")
         // Containers report more than the VM has: cut to it.
         #expect(m.bar.map(\.mib) == [12288, 0])
+        // Mutation: no clamp at 0 (it is `Formatting.gibNumber`'s); "about -14.0 GiB", red.
+        #expect(m.split?.contains("; the VM itself about 0.0 GiB: ") == true)
     }
 
     // Mutation: show the footprint when `identified` is false; red.
@@ -52,6 +55,8 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
             d["vm"] = ["mem_mib": 16009, "identified": false, "footprint_mib": 16494]
         }))
         #expect(m.onMac == "A 15.6 GiB VM; its process was not found on the Mac" && m.grow == nil)
+        // Mutation: the split line without a footprint (the raw `footprint_mib`); red.
+        #expect(m.split == nil)
         #expect(m.bar.map(\.mib) == [1301, 14708])
     }
 

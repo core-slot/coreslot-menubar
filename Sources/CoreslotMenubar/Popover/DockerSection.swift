@@ -1,52 +1,29 @@
 import CoreslotKit
 import SwiftUI
 
-/// Whether the Docker block is open. Closed with each popover, like the outside list: its line
-/// opens and closes it, the main bar's Docker part and its legend item only open it.
-struct DockerDisclosure: Equatable {
-    private(set) var isOpen = false
-
-    mutating func open() { isOpen = true }
-    mutating func toggle() { isOpen.toggle() }
-    mutating func close() { isOpen = false }
-
-    var chevron: String { isOpen ? "chevron.down" : "chevron.right" }
-    /// Read out with the line.
-    var state: String { isOpen ? "expanded" : "collapsed" }
-}
-
 /// Docker, a block of its own beside the memory bar, from `coreslot status --docker`: one line,
 /// what its VM takes of the Mac; open, the VM's own bar and the running containers.
 struct DockerSection: View {
     let model: DockerModel
-    @Binding var disclosure: DockerDisclosure
-    /// Lit for a moment when the main bar's Docker part is clicked.
+    @Binding var disclosures: Disclosures
+    /// Lit for a moment when the main bar's Docker part opens it.
     var highlighted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button { disclosure.toggle() } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("Docker").font(.subheadline.weight(.semibold))
-                    if let line = model.headline {
-                        Text(line).font(.callout.weight(model.onMac == nil ? .regular : .semibold)).monospacedDigit()
-                            .foregroundStyle(model.onMac == nil ? Color.secondary : Color.primary)
-                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    }
-                    // A configuration mistake is shown nowhere else: marked on the closed line.
-                    if !disclosure.isOpen && !model.warnings.isEmpty {
-                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).accessibilityLabel("with warnings")
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: disclosure.chevron).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
+            DisclosureLine(disclosures: $disclosures, block: .docker) {
+                Text("Docker").font(.subheadline.weight(.semibold))
+                if let line = model.headline {
+                    Text(line).font(.callout.weight(model.onMac == nil ? .regular : .semibold)).monospacedDigit()
+                        .foregroundStyle(model.onMac == nil ? Color.secondary : Color.primary)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
-                .contentShape(Rectangle())
+                // A configuration mistake is shown nowhere else: marked on the closed line.
+                if !disclosures.docker.isOpen && !model.warnings.isEmpty {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).accessibilityLabel("with warnings")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(disclosure.state)
-            .accessibilityHint(disclosure.isOpen ? "Hides the Docker block" : "Shows the Docker block")
-            if disclosure.isOpen { content }
+            if disclosures.docker.isOpen { content }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
@@ -55,6 +32,9 @@ struct DockerSection: View {
     }
 
     @ViewBuilder private var content: some View {
+        if let split = model.split {
+            Text(split).font(.callout).foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        }
         if let grow = model.grow { Text(grow).font(.callout).foregroundStyle(.secondary).monospacedDigit() }
         if !model.bar.isEmpty {
             let total = Double(max(1, model.bar.reduce(0) { $0 + $1.mib }))

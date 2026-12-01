@@ -6,9 +6,9 @@ extension EnvironmentValues {
     @Entry var revealsRowActions = false
     /// Opens the bar split by job, the first job's row as if under the pointer.
     @Entry var opensByJob = false
-    /// Opens the outside list.
+    /// Opens the outside block, as a click on its line would.
     @Entry var opensOutside = false
-    /// Opens the Docker block.
+    /// Opens the Docker block, as a click on its line would.
     @Entry var opensDocker = false
 }
 
@@ -16,10 +16,12 @@ extension EnvironmentValues {
 struct PopoverView: View {
     let store: Store
     let openTimeline: () -> Void
-    /// A click on the bar's Docker part opens the block and lights it for a moment: the popover
-    /// does not scroll, so this points at it.
-    @State private var dockerLit = false
-    @State private var docker = DockerDisclosure()
+    /// This Mac's outside and Docker blocks, closed with the popover.
+    @State private var disclosures = Disclosures()
+    /// A click on the bar's part that opens a block lights it for a moment: the popover does not
+    /// scroll, so this points at it.
+    @State private var lit: Disclosures.Block?
+    @Environment(\.opensOutside) private var opensOutside
     @Environment(\.opensDocker) private var opensDocker
 
     var body: some View {
@@ -40,12 +42,12 @@ struct PopoverView: View {
                 EmptyView()
             case .live(let live):
                 Divider()
-                MemorySection(model: live.memory, store: store) {
-                    docker.open()
-                    withAnimation { dockerLit = true }
+                MemorySection(model: live.memory, disclosures: disclosures) { block in
+                    guard disclosures.barClicked(block) else { return }
+                    withAnimation { lit = block }
                     Task {
                         try? await Task.sleep(for: .seconds(1))
-                        withAnimation { dockerLit = false }
+                        withAnimation { if lit == block { lit = nil } }
                     }
                 }
                 WatchLineView(line: live.watch, store: store)
@@ -61,17 +63,24 @@ struct PopoverView: View {
             }
         }
         .frame(width: 400)
+        .onAppear {
+            if opensOutside { disclosures.lineClicked(.outside) }
+            if opensDocker { disclosures.lineClicked(.docker) }
+        }
+        .onDisappear { disclosures.popoverClosed() }
     }
 
-    /// This Mac's alone: Docker and the last 30 minutes.
+    /// This Mac's alone: outside, Docker and the last 30 minutes.
     @ViewBuilder private func local(_ live: PopoverModel.Live) -> some View {
         Divider()
+        // Its figure is the bar's outside part: none without a bar.
+        if !live.memory.segments.isEmpty {
+            OutsideSection(model: live.memory, store: store, disclosures: $disclosures, highlighted: lit == .outside)
+            Divider()
+        }
         let dockerModel = DockerModel(store.dockerShown)
         if !dockerModel.isEmpty {
-            // Closed with the popover, as the outside list is.
-            DockerSection(model: dockerModel, disclosure: $docker, highlighted: dockerLit)
-                .onAppear { if opensDocker { docker.open() } }
-                .onDisappear { docker.close() }
+            DockerSection(model: dockerModel, disclosures: $disclosures, highlighted: lit == .docker)
             Divider()
         }
         RecentStrip(model: live.strip)
