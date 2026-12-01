@@ -19,13 +19,15 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
 }
 
 @Suite struct DockerModelTests {
-    // The VM's process has touched more than the VM's size here: nothing is left to take.
-    // Mutation: the VM itself uncut, the footprint less the containers; the bar runs past the VM, red.
+    // The VM's process has touched more than the VM's size here: the bar is the footprint, as the
+    // line says, and nothing is left to take.
+    // Mutation: cut the VM itself to the VM's size (`min(f, mem)`); the bar is 15.6 GiB, red.
     // Mutation: "may still take" from `free_est_mib`; a part appears, red.
     @Test func theBlocksLinesAndOneRowPerContainer() throws {
         let m = DockerModel(try reading())
         #expect(m.onMac == "On the Mac 16.1 GiB of a 15.6 GiB VM")
-        #expect(m.bar == [.init(kind: .containers, mib: 1301, text: "containers 1.3 GiB"), .init(kind: .vm, mib: 14708, text: "the VM itself 14.4 GiB")])
+        #expect(m.bar == [.init(kind: .containers, mib: 1301, text: "containers 1.3 GiB"), .init(kind: .vm, mib: 15193, text: "the VM itself 14.8 GiB")])
+        #expect(m.bar.reduce(0) { $0 + $1.mib } == 16494)
         #expect(m.freeInVM == "14.4 GiB free in the VM")
         #expect(m.rows.map(\.name) == ["ci-job-1", "shop-web-1", "shop-redis-1"])
         #expect(m.rows.map(\.detail) == ["ci/app:abc123", "shop-web · shop", "redis:7.4-alpine · shop"])
