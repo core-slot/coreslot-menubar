@@ -164,6 +164,12 @@ package struct OutsideList {
     /// "System and other users": outside less every row above, never below 0.
     package func remainder(outsideMiB: Int64) -> Int64 { max(0, outsideMiB - rows.reduce(0) { $0 + $1.mib } - yours.mib) }
 
+    /// The closed line's figure: "39.3 GiB", and under the next job's shortfall (`next`'s)
+    /// "39.3 GiB · 9.9 GiB short".
+    package static func figure(outsideMiB: Int64, shortMiB: Int64?) -> String {
+        Formatting.gib(outsideMiB) + (shortMiB.map { " · \(Formatting.gib($0)) short" } ?? "")
+    }
+
     /// A row's thin bar, whose full width is the shortfall.
     package func bar(_ row: Row, shortMiB: Int64) -> ShortBar {
         ShortBar(fill: min(1, Double(row.mib) / Double(max(1, shortMiB))), enoughAlone: row.mib >= shortMiB)

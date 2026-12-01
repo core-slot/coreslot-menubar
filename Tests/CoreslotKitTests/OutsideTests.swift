@@ -147,6 +147,13 @@ private let dockerProcesses = [
         #expect(list.bar(list.rows[1], shortMiB: 12000) == .init(fill: 0.5, enoughAlone: false))
         #expect(list.bar(list.rows[1], shortMiB: 6000) == .init(fill: 1, enoughAlone: true))
     }
+
+    // Mutation: drop the shortfall from the closed line; red.
+    @Test func theClosedLineSaysHowShort() throws {
+        let nine = OutsideList.next(try short(12186, room: 2048))?.shortMiB
+        #expect(OutsideList.figure(outsideMiB: 40243, shortMiB: nine) == "39.3 GiB · 9.9 GiB short")
+        #expect(OutsideList.figure(outsideMiB: 40243, shortMiB: OutsideList.next(try short(2048, room: 2048))?.shortMiB) == "39.3 GiB")
+    }
 }
 
 @Suite struct QuittingTests {

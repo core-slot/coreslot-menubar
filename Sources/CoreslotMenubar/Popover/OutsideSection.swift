@@ -75,7 +75,7 @@ struct OutsideSection: View {
         VStack(alignment: .leading, spacing: 4) {
             DisclosureLine(disclosures: $disclosures, block: .outside) {
                 Text("Outside coreslot").font(.subheadline.weight(.semibold))
-                Text(Formatting.gib(model.outsideMiB)).font(.callout.weight(.semibold)).monospacedDigit()
+                Text(OutsideList.figure(outsideMiB: model.outsideMiB, shortMiB: model.next?.shortMiB)).font(.callout.weight(.semibold)).monospacedDigit()
             }
             if disclosures.outside.isOpen {
                 OutsideListView(store: store, outsideMiB: model.outsideMiB, next: model.next, dismiss: { dismiss() })
