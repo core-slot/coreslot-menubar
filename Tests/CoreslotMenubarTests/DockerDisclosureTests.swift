@@ -8,7 +8,7 @@ import Testing
         #expect(!d.isOpen && d.state == "collapsed" && d.chevron == "chevron.right")
     }
 
-    // Mutation: the bar's click toggles as the line's does; its second click closes the block, red.
+    // Mutation: `open()` toggles; the second open closes the block, red. (The views' wiring is not tested.)
     // Mutation: the line only opens; it does not close the block again, red.
     // Mutation: read out "collapsed" whatever the state; red.
     @Test func theBarOnlyOpensTheLineOpensAndCloses() {

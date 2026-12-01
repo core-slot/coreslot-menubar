@@ -28,7 +28,11 @@ struct DockerSection: View {
             Button { disclosure.toggle() } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("Docker").font(.subheadline.weight(.semibold))
-                    if let onMac = model.onMac { Text(onMac).font(.callout.weight(.semibold)).monospacedDigit().lineLimit(1) }
+                    if let line = model.headline {
+                        Text(line).font(.callout.weight(model.onMac == nil ? .regular : .semibold)).monospacedDigit()
+                            .foregroundStyle(model.onMac == nil ? Color.secondary : Color.primary)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
                     // A configuration mistake is shown nowhere else: marked on the closed line.
                     if !disclosure.isOpen && !model.warnings.isEmpty {
                         Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).accessibilityLabel("with warnings")
@@ -78,7 +82,7 @@ struct DockerSection: View {
             .monospacedDigit()
         }
         if let free = model.freeInVM { Text(free).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
-        if let note = model.note {
+        if let note = model.note, note != model.headline {
             Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         ForEach(model.rows) { row in

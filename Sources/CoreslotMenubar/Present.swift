@@ -109,6 +109,14 @@ enum Present {
             d["containers"] = [Any]()
             d["vm"] = ["mem_mib": NSNull(), "identified": false, "footprint_mib": NSNull()]
         } }, dockerOpen: true),
+        // A state other than ok, closed: its words stay on the line.
+        .init(name: "docker-no-answer", docker: { edit(&$0, "docker") { d in
+            d["state"] = "no_reading"
+            d["reason"] = "deadline"
+            d["free_est_mib"] = NSNull()
+            d["containers"] = [Any]()
+            d["vm"] = ["mem_mib": NSNull(), "identified": false, "footprint_mib": NSNull()]
+        } }),
         .init(name: "night", night: true),
         .init(name: "record-off-night", record: .looksOff, night: true),
         .init(name: "busy", fixture: "v2-busy"),

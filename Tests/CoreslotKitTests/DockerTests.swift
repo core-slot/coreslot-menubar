@@ -57,6 +57,7 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
 
     // Mutation: say the reason of every state as the one of `no_reading`; red. `off` is in the
     // next test: nothing is drawn for it.
+    // Mutation: the closed line carries the figure only, without the state's words; red.
     @Test(arguments: [
         ("not_running", "", "No Docker Desktop VM on the Apple hypervisor is running. OrbStack and Colima are not read"),
         ("other_engine", "", "Another Docker engine is running: there is no Docker Desktop VM to show"),
@@ -74,7 +75,7 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
             d["containers"] = [Any]()
         }))
         #expect(m.onMac == nil && m.bar.isEmpty && m.rows.isEmpty)
-        #expect(m.note == text)
+        #expect(m.note == text && m.headline == text)
     }
 
     // Mutation: draw a note for `off`; a machine with Docker reading turned off then carries a Docker line, red.
@@ -112,9 +113,11 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
     }
 
     // Mutation: drop the note; an empty section draws a bare VM line, red.
+    // Mutation: put the note before the figure on the block's line; red.
     @Test func noContainersSaysSo() throws {
         let m = DockerModel(try reading(docker { $0["containers"] = [Any]() }))
         #expect(m.rows.isEmpty && m.note == "No containers running")
+        #expect(m.headline == "On the Mac 16.1 GiB of a 15.6 GiB VM")
     }
 
     // Mutation: ignore config_warnings; red.
