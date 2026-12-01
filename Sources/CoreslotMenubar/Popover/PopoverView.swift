@@ -50,7 +50,8 @@ struct PopoverView: View {
         .background(ScreenProbe { windowScreen = $0 })
         .onAppear {
             if opensOutside { disclosures.lineClicked(.outside) }
-            if opensDocker { disclosures.lineClicked(.docker) }        }
+            if opensDocker { disclosures.lineClicked(.docker) }
+        }
         .onDisappear { disclosures.popoverClosed() }
     }
 
