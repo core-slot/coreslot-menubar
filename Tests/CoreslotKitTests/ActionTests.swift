@@ -349,13 +349,15 @@ private final class Click: Sendable {
 
 @Suite struct CancelTests {
     private let id = "01794508102858434000-0000092767-000001"
+    private var cid: CoreslotID { CoreslotID(id)! }
 
-    // Mutation: drop the `--`, which keeps an id from reading as a flag; the arguments differ, red.
+    // One builder here and on another machine. Mutation: build the arguments here again, with
+    // v1's `--`; the arguments differ, red.
     @Test func exit0IsRequested() async throws {
         let b = try Binary()
         let fake = FakeRunner { _ in RunResult(exitCode: 0) }
-        #expect(await cancel(ticketID: id, using: b.binary, runner: fake.runner) == .requested)
-        #expect(fake.calls.withLock { $0 } == [["cancel", "--", id]])
+        #expect(await cancel(cid, using: b.binary, runner: fake.runner) == .requested)
+        #expect(fake.calls.withLock { $0 } == [["cancel", id]])
     }
 
     // Mutation: return `.failed(.failed(exitCode: 75))` for 75; no new reading, red.
@@ -365,7 +367,7 @@ private final class Click: Sendable {
             doc["tickets"] = (doc["tickets"] as! [[String: Any]]).filter { $0["id"] as? String != id }
         }
         let fake = FakeRunner { $0.first == "cancel" ? RunResult(exitCode: 75) : RunResult(exitCode: 0, stdout: after) }
-        let outcome = await cancel(ticketID: id, using: b.binary, runner: fake.runner)
+        let outcome = await cancel(cid, using: b.binary, runner: fake.runner)
         #expect(outcome == .refused(interpret(RunResult(exitCode: 0, stdout: after), binary: b.binary)))
         #expect(fake.calls.withLock { $0.map { $0[0] } } == ["cancel", "status"])
         guard case .refused(let now) = outcome else { return }
@@ -377,7 +379,7 @@ private final class Click: Sendable {
     @Test func aTimeoutIsItsOwnFailure() async throws {
         let b = try Binary()
         let fake = FakeRunner { _ in RunResult(exitCode: 143, timedOut: true) }
-        #expect(await cancel(ticketID: id, using: b.binary, runner: fake.runner) == .failed(.timedOut))
+        #expect(await cancel(cid, using: b.binary, runner: fake.runner) == .failed(.timedOut))
         #expect(fake.calls.withLock { $0.count } == 1)
     }
 
@@ -395,7 +397,7 @@ private final class Click: Sendable {
     @Test func exit70Failed() async throws {
         let b = try Binary()
         let fake = FakeRunner { _ in RunResult(exitCode: 70) }
-        #expect(await cancel(ticketID: id, using: b.binary, runner: fake.runner) == .failed(.failed(exitCode: 70)))
+        #expect(await cancel(cid, using: b.binary, runner: fake.runner) == .failed(.failed(exitCode: 70)))
         #expect(fake.calls.withLock { $0.count } == 1)
     }
 }

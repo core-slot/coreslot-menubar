@@ -37,9 +37,10 @@ package enum AlertText {
             confirm: "Stop")
     }
 
-    package static func cancel(_ ticket: StatusDocument.Ticket) -> Alert {
+    /// `host`: another machine's, named in the title.
+    package static func cancel(_ ticket: StatusDocument.Ticket, host: String? = nil) -> Alert {
         Alert(
-            title: "Withdraw the request for \(SafeText.display(ticket.label))?",
+            title: "Withdraw the request for \(SafeText.display(ticket.label))\(on(host))?",
             message: """
                 It has waited \(Formatting.duration(ticket.waitedS)). \
                 Its command does not start: coreslot run gives up with a refusal. \
@@ -47,6 +48,21 @@ package enum AlertText {
                 """,
             confirm: "Withdraw request")
     }
+
+    /// A stop on another machine: its coreslot checks the process there before it signals it.
+    package static func stop(_ hold: StatusDocument.Hold, host: String) -> Alert {
+        Alert(
+            title: "Stop \(LabelSplit.named(hold.label))\(on(host))?",
+            message: """
+                coreslot on \(SafeText.display(host)) stops it only if its process is still the job's. \
+                It has run for \(Formatting.duration(hold.heldForS)). It is not restarted: \
+                it ends as failed, and whoever started it decides what next.
+                """,
+            confirm: "Stop")
+    }
+
+    /// " on test-host", or nothing for this Mac.
+    package static func on(_ host: String?) -> String { host.map { " on " + SafeText.display($0) } ?? "" }
 
     private static let changed = "This command changed since it was shown; nothing was sent."
 

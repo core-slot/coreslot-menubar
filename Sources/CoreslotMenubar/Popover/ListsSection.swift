@@ -24,7 +24,7 @@ struct ListsSection: View {
                     Text(quiet).font(.caption).foregroundStyle(toneColor(.mint)).padding(.horizontal, 14).padding(.bottom, 2)
                 }
                 Rows(items: live.running, visible: 4, height: Self.runningHeight) { _, row in
-                    RunningRowView(row: row, store: store) { dismiss(); store.askToStop(row.hold) }
+                    RunningRowView(row: row, store: store) { dismiss(); store.askToStop(row.hold, host: row.host) }
                 }
             }
             if !live.waiting.isEmpty {

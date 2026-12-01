@@ -8,6 +8,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Machines: `ssh` hosts listed in Settings are read while the popover is open, each shown as a
+  line with its level, a small memory bar and its counts, or why it could not be read. A click
+  shows that machine's bar, jobs and watchdog, with the same actions over `ssh`, one at a time
+  per machine, disabled while its reading is over a minute old. An action whose connection drops
+  after it was sent says it may have happened and reads the machine again; it is never retried.
+- Running rows show used, peak and reserved memory, badges and the time since the job started;
+  the reserve can be set from the row (`coreslot trim --to`). Waiting rows show their reason as a
+  chip and can be reordered by drag, started now, marked quiet or do-not-stop.
+- The memory bar shows coreslot as one block, split by job on a click; outside coreslot opens what
+  it is made of, with Quit for apps behind a confirmation. The watchdog line has a switch.
+
 - A Docker section in the popover, below the lists: Docker Desktop's VM and the eight containers
   using the most memory, from `coreslot status --json --docker`. The app asks at most once in
   30 s and only while the popover or the timeline is open, and runs `coreslot` alone: it needs no
@@ -26,6 +37,12 @@ All notable changes to this project are recorded here. The format follows
   commands may still grow into (set aside) come off it before anything is free for a new command,
   so a machine that looks half empty in a memory monitor can have nothing free for one. The
   legend names its free part "free for new commands" too.
+
+### Fixed
+
+- A command's result no longer waits for a process it left behind with its output open, such as
+  an `ssh` connection master: it arrives once the command has exited and everything it wrote has
+  been read.
 
 ## v0.1.1 (2026-11-13)
 

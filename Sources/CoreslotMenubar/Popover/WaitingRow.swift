@@ -24,7 +24,7 @@ struct WaitingRowView: View {
                 Spacer(minLength: 6)
                 if let state = row.state {
                     Text(state).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                } else if hovering || reveal {
+                } else if (hovering || reveal) && row.menu.contains(.cancel) {
                     RowAction(title: "Cancel request", symbol: "xmark.circle") { perform(.cancel) }
                 }
                 if let trailing = row.trailing { Text(trailing).font(.callout).monospacedDigit().lineLimit(1).layoutPriority(1) }
@@ -51,19 +51,19 @@ struct WaitingRowView: View {
             store.drag = (row.id, nil, false)
             return NSItemProvider(object: row.id as NSString)
         }
-        .onDrop(of: [.text], delegate: QueueDrop(index: index, height: height, ids: ids, store: store))
+        .onDrop(of: [.text], delegate: QueueDrop(index: index, height: height, ids: ids, store: store, host: row.host))
         .rowMenu(row.menu, perform)
     }
 
     private func perform(_ item: RowItem) {
         switch item {
-        case .startNow: Task { await store.startNow(row.ticket, beforeAsking: dismiss) }
-        case .cancel: dismiss(); store.askToCancel(row.ticket)
-        case .quiet(let on): Task { await store.mark(quiet: true, id: row.ticket.id, on: !on) }
-        case .noStop(let on): Task { await store.mark(quiet: false, id: row.ticket.id, on: !on) }
+        case .startNow: Task { await store.startNow(row.ticket, host: row.host, beforeAsking: dismiss) }
+        case .cancel: dismiss(); store.askToCancel(row.ticket, host: row.host)
+        case .quiet(let on): Task { await store.mark(quiet: true, id: row.ticket.id, on: !on, host: row.host) }
+        case .noStop(let on): Task { await store.mark(quiet: false, id: row.ticket.id, on: !on, host: row.host) }
         default:
             guard let gap = item.gap(index, of: ids.count), let place = Store.place(gap: gap, moving: index, in: ids) else { return }
-            Task { await store.move(row.ticket, to: place) }
+            Task { await store.move(row.ticket, to: place, host: row.host) }
         }
     }
 }
@@ -80,7 +80,7 @@ struct StartZone: View {
             .frame(maxWidth: .infinity).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.accentColor : .secondary, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             .padding(.horizontal, 14).padding(.top, 8)
-            .onDrop(of: [.text], delegate: StartDrop(ticket: row.ticket, store: store, dismiss: dismiss))
+            .onDrop(of: [.text], delegate: StartDrop(ticket: row.ticket, host: row.host, store: store, dismiss: dismiss))
     }
 }
 
@@ -94,6 +94,7 @@ private struct QueueDrop: DropDelegate {
     let height: CGFloat
     let ids: [String]
     let store: Store
+    let host: String?
 
     func validateDrop(info: DropInfo) -> Bool { store.drag != nil }
 
@@ -110,8 +111,8 @@ private struct QueueDrop: DropDelegate {
         guard let drag = store.drag, let from = ids.firstIndex(of: drag.id) else { return false }
         store.drag = nil
         guard let place = Store.place(gap: gap(info), moving: from, in: ids),
-              let t = store.document?.tickets.first(where: { $0.id == drag.id }) else { return false }
-        Task { await store.move(t, to: place) }
+              let t = store.document(on: host)?.tickets.first(where: { $0.id == drag.id }) else { return false }
+        Task { await store.move(t, to: place, host: host) }
         return true
     }
 
@@ -120,6 +121,7 @@ private struct QueueDrop: DropDelegate {
 
 private struct StartDrop: DropDelegate {
     let ticket: StatusDocument.Ticket
+    let host: String?
     let store: Store
     let dismiss: () -> Void
 
@@ -134,7 +136,7 @@ private struct StartDrop: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         store.drag = nil
-        Task { await store.startNow(ticket, beforeAsking: dismiss) }
+        Task { await store.startNow(ticket, host: host, beforeAsking: dismiss) }
         return true
     }
 }

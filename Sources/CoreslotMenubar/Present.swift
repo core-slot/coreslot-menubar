@@ -39,6 +39,9 @@ enum Present {
         var outside = false
         /// The Docker block open.
         var dockerOpen = false
+        /// Machines in Settings: over `ssh`, test-host is unreachable, lab-host asks for a key,
+        /// any other answers with this variant's document.
+        var hosts: [String] = []
 
         /// The 0.7.0 document is the queue fixture with keys removed; its record is the queue's.
         var telemetry: String { fixture == "0.7.0" ? "queue" : fixture }
@@ -125,7 +128,7 @@ enum Present {
             let clamped = ReserveField(holds[1]).clamp(256)
             s.editing = ReserveEdit(name: holds[1].name, mib: clamped.mib, text: Formatting.gibNumber(clamped.mib), message: clamped.message)
             s.reserves = [holds[0].name: ReserveAsk(mib: 4096, phase: .notTaken), holds[2].name: ReserveAsk(mib: 5632, phase: .sending)]
-            s.failure = (ReserveField.tooOld(host: nil), s.now.addingTimeInterval(3600))
+            s.failure = (ReserveField.tooOld, s.now.addingTimeInterval(3600))
         }),
         // No quiet job, so each ticket's own reason shows; web@app dragged over the gap above api:build.
         .init(name: "queue-v2", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = false } }, seed: { s in
@@ -133,6 +136,18 @@ enum Present {
             s.drag = (t[2].id, 1, false)
         }),
         .init(name: "quiet", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = $0["label"] as? String != "check@web-app" } }),
+        .init(name: "machines", fixture: "v2-busy", hosts: ["build-host", "test-host", "lab-host"]),
+        // build-host's detail: a cancel in flight there, and a start that got no answer.
+        .init(name: "remote-detail", fixture: "v2-busy", seed: { s in
+            guard let t = s.document(on: "build-host")?.tickets, let a = CoreslotID(t[0].id), let b = CoreslotID(t[1].id) else { return }
+            s.shownHost = "build-host"
+            s.hostReader.machines["build-host"]?.acting = (.cancel(a), "\(CoreslotAction.cancel(a).word) on build-host…")
+            s.hostReader.machines["build-host"]?.note = (Words.remote(.noAnswer, host: "build-host", action: .start(b))!, s.now.addingTimeInterval(3600))
+        }, hosts: ["build-host"]),
+        .init(name: "remote-stale", fixture: "v2-busy", seed: { s in
+            s.shownHost = "build-host"
+            s.hostReader.machines["build-host"]?.state.readAt = s.now.addingTimeInterval(-75)
+        }, hosts: ["build-host"]),
         // Outside, Docker's VM, coreslot split by job with check's parts outlined, free, the reserve.
         .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
         // The outside list over a made-up process table, against lint's 3.2 GiB short; one app
@@ -226,6 +241,7 @@ enum Present {
                 }
                 let variant = variants.first { $0.name == name }!
                 let store = Store(feed: feed(variant, fixtures: fixtures, live: false))
+                store.hostNames = variant.hosts
                 store.setVisible(.popover, true)
                 await store.readOnce()
                 variant.seed?(store)
@@ -422,6 +438,11 @@ enum Present {
             case "status": return status
             case "report": return report
             case "version": return RunResult(exitCode: 0, stdout: Data("coreslot \(v.version.isDevelopment ? "0.0.0" : "\(v.version)") (protocol formats: 2)".utf8))
+            case "-o": // ssh: the host, then the remote string, last
+                let host = args.dropLast().last ?? ""
+                if host == "test-host" { return RunResult(exitCode: 255, stderr: Data("ssh: connect to host test-host port 22: Connection refused\n".utf8)) }
+                if host == "lab-host" { return RunResult(exitCode: 255, stderr: Data("lab-host: Permission denied (publickey,password).\n".utf8)) }
+                return args.last?.hasSuffix(" status --json") == true ? status : RunResult(exitCode: 0)
             default: return RunResult(exitCode: 64)
             }
         }

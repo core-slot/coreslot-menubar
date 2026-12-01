@@ -16,6 +16,7 @@ struct SettingsView: View {
             Section {
                 Toggle("Show the number of waiting jobs in the menu bar", isOn: Binding(get: { store.showsWaitingCount }, set: { store.showsWaitingCount = $0 }))
             }
+            MachinesSettings(store: store)
             Section { LoginItemRow(item: loginItem) }
         }
         .formStyle(.grouped)
@@ -96,6 +97,39 @@ private struct StateDirSection: View {
         } header: {
             Text("State directory")
         }
+    }
+}
+
+/// The `ssh` hosts shown under Machines, as typed: the app refuses none, and `ssh` reads each.
+private struct MachinesSettings: View {
+    let store: Store
+    @State private var adding = ""
+
+    var body: some View {
+        Section {
+            ForEach(store.hostNames, id: \.self) { host in
+                HStack {
+                    Text(SafeText.display(host)).textSelection(.enabled)
+                    Spacer()
+                    Button("Remove") { store.hostNames.removeAll { $0 == host } }
+                }
+            }
+            HStack {
+                TextField("Host", text: $adding, prompt: Text("an ssh host, such as build-host")).onSubmit(add)
+                Button("Add", action: add).disabled(adding.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            Text("Each is read with ssh -o BatchMode=yes: log in once with ssh in Terminal so it needs no password.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Text("Machines")
+        }
+    }
+
+    private func add() {
+        let host = adding.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty, !store.hostNames.contains(host) else { return }
+        store.hostNames.append(host)
+        adding = ""
     }
 }
 

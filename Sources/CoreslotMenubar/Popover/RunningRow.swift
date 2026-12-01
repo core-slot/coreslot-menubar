@@ -10,7 +10,7 @@ struct RunningRowView: View {
     @Environment(\.revealsRowActions) private var reveal
 
     var body: some View {
-        let editing = store.editing?.name == row.id
+        let editing = store.editing?.name == row.id && store.editing?.host == row.host
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Circle().fill(Palette.label(row.color)).frame(width: 7, height: 7)
@@ -52,11 +52,11 @@ struct RunningRowView: View {
         .help(row.queued)
         .rowMenu(row.menu, combined: !editing) { item in
             switch item {
-            case .setReserve: store.openReserve(row.hold)
-            case .backToAsked: Task { await store.setReserve(row.hold, mib: row.hold.askedMiB) }
-            case .followUse: Task { await store.followUse(row.hold) }
-            case .quiet(let on): Task { await store.mark(quiet: true, id: row.hold.id, on: !on) }
-            case .noStop(let on): Task { await store.mark(quiet: false, id: row.hold.id, on: !on) }
+            case .setReserve: store.openReserve(row.hold, host: row.host)
+            case .backToAsked: Task { await store.setReserve(row.hold, mib: row.hold.askedMiB, host: row.host) }
+            case .followUse: Task { await store.followUse(row.hold, host: row.host) }
+            case .quiet(let on): Task { await store.mark(quiet: true, id: row.hold.id, on: !on, host: row.host) }
+            case .noStop(let on): Task { await store.mark(quiet: false, id: row.hold.id, on: !on, host: row.host) }
             case .stop: stop()
             default: break // a waiting row's
             }
@@ -117,7 +117,7 @@ private struct FiguresLine: View {
                 if pending.spinner { ProgressView().controlSize(.mini).padding(.trailing, 3) }
                 Text(pending.text).foregroundStyle(.tertiary)
             } else if row.reserve.offered {
-                Button { store.openReserve(row.hold) } label: { Text(f.reserved).underline(pattern: .dot) }
+                Button { store.openReserve(row.hold, host: row.host) } label: { Text(f.reserved).underline(pattern: .dot) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help(f.reservedHover ?? "")
                     .accessibilityHint("Sets the reserve")
             } else {

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stands in for coreslot in the app's tests: `status --json` prints the file $FAKE_CORESLOT_FIXTURE
+# names; every other call is appended to $FAKE_CORESLOT_LOG and exits with $FAKE_CORESLOT_EXIT.
+if [ "$*" = "status --json" ]; then
+    exec cat "$FAKE_CORESLOT_FIXTURE"
+fi
+echo "$*" >> "$FAKE_CORESLOT_LOG" || exit 97
+code=${FAKE_CORESLOT_EXIT:-0}
+[ "$code" = 0 ] || echo "coreslot: fake exit $code" >&2
+exit "$code"

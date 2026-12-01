@@ -14,12 +14,16 @@ process of that user trusted.
 
 ## Scope
 
-The app reads. It runs no program but the `coreslot` it found, opens no network connection and
-never writes into coreslot's state directory. It finds `coreslot` in `~/.local/bin` first, with no
+The app runs no program but the `coreslot` it found and, for the machines listed in Settings,
+`/usr/bin/ssh`; it opens no network connection of its own and never writes into coreslot's state
+directory. It finds `coreslot` in `~/.local/bin` first, with no
 signature check: whoever can write there already decides what the user's shell runs.
 
-Its two actions are withdrawing a waiting request, through `coreslot cancel`, and stopping a
-running command with a `SIGTERM`, each after a confirmation.
+Its actions are coreslot's own commands, run with their arguments as an array, and, here, stopping
+a running command with a `SIGTERM` after a confirmation. On another machine each is one `ssh` call
+whose remote string is built only from fixed words, ids that match coreslot's id grammar and sizes
+the app formats; no label or other text from a status document reaches it. The host is the
+person's setting and goes after `--`, so `ssh` never reads it as an option.
 
 ## The stop control
 

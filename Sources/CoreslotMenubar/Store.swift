@@ -29,6 +29,8 @@ struct Feed: Sendable {
     /// `live` reads the real ones; by default nothing is listed, so no test can reach them.
     var processTable: any ProcessTable = NoProcesses()
     var apps: @MainActor @Sendable () -> [any RunningApp] = { [] }
+    /// The `ssh` that reads and acts on other machines.
+    var ssh = URL(filePath: "/usr/bin/ssh")
 
     static let live = Feed(
         find: { chosen in
@@ -91,10 +93,20 @@ final class Store {
     @ObservationIgnored var outsideOpen = false
     /// The apps asked to quit: "Quitting…", then "Force Quit…".
     var quitting = Quitting()
+    /// Chosen in Settings: the `ssh` hosts shown under Machines, as typed; none by default.
+    var hostNames: [String] {
+        didSet {
+            defaults?.set(hostNames, forKey: Self.hostsKey)
+            hostReader.set(hosts: hostNames)
+        }
+    }
+    /// The machine whose detail the popover shows; nil for this Mac.
+    var shownHost: String?
     /// Asks before an action: a standard alert; a test answers instead.
     @ObservationIgnored var ask: @MainActor (_ title: String, _ message: String, _ confirm: String) -> Bool = Confirm.ask
 
     @ObservationIgnored let feed: Feed
+    let hostReader: HostReader
     @ObservationIgnored private let reader = RecordReader()
     @ObservationIgnored private var source: StatusSource?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -112,7 +124,7 @@ final class Store {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var transitions = LogTransitions()
 
-    private static let binaryKey = "coreslot", stateDirKey = "stateDirectory", countKey = "showWaitingCount"
+    private static let binaryKey = "coreslot", stateDirKey = "stateDirectory", countKey = "showWaitingCount", hostsKey = "machines"
 
     init(feed: Feed) {
         self.feed = feed
@@ -120,6 +132,9 @@ final class Store {
         chosenBinary = defaults?.url(forKey: Self.binaryKey)
         chosenStateDir = defaults?.url(forKey: Self.stateDirKey)
         showsWaitingCount = defaults?.bool(forKey: Self.countKey) ?? false
+        hostNames = defaults?.stringArray(forKey: Self.hostsKey) ?? []
+        hostReader = HostReader(feed: feed)
+        hostReader.set(hosts: hostNames)
     }
 
     private var defaults: UserDefaults? { feed.keepsChoices ? .standard : nil }
@@ -193,6 +208,7 @@ final class Store {
         let interval = StatusSource.interval(visible: !visible.isEmpty)
         if on { refreshReport() }
         if on, surface == .popover { checkHolds() }
+        if surface == .popover { hostReader.setOpen(on) }
         guard let source else { return }
         Task {
             await source.setInterval(interval)
@@ -200,16 +216,20 @@ final class Store {
         }
     }
 
-    /// Asks before withdrawing a waiting request, then runs `coreslot cancel`.
-    func askToCancel(_ ticket: StatusDocument.Ticket) {
+    /// This Mac's document, or with `host` that machine's last.
+    func document(on host: String?) -> StatusDocument? { host.map { hostReader.machines[$0]?.state.document } ?? document }
+
+    /// Asks before withdrawing a waiting request, then runs `coreslot cancel`, on `host` when given.
+    func askToCancel(_ ticket: StatusDocument.Ticket, host: String? = nil) {
         let id = SafeText.display(ticket.id)
-        guard let binary, !acting else { return Log.actions.say("cancel not asked, \(acting ? "another action is in flight" : "no coreslot"): ticket \(id)") }
+        if let host { return remote(AlertText.cancel(ticket, host: host), CoreslotID(ticket.id).map { .cancel($0) }, on: host) }
+        guard let binary, !acting, let cid = CoreslotID(ticket.id) else { return Log.actions.say("cancel not asked, \(acting ? "another action is in flight" : "no coreslot"): ticket \(id)") }
         acting = true
         Log.actions.say("cancel asked: ticket \(id)")
         Task {
             defer { acting = false }
             guard Confirm.ask(AlertText.cancel(ticket)) else { return Log.actions.say("cancel declined: ticket \(id)") }
-            switch await cancel(ticketID: ticket.id, using: binary, runner: runner) {
+            switch await cancel(cid, using: binary, runner: runner) {
             case .requested:
                 Log.actions.say("cancel requested: ticket \(id)")
                 await source?.readNow() // `status` lists the request, as it does one made elsewhere
@@ -224,8 +244,10 @@ final class Store {
         }
     }
 
-    /// Checks the hold's process, asks, checks again, and only then sends `SIGTERM`.
-    func askToStop(_ hold: StatusDocument.Hold) {
+    /// Checks the hold's process, asks, checks again, and only then sends `SIGTERM`. On another
+    /// machine, asks and runs `coreslot stop`, which checks the process there.
+    func askToStop(_ hold: StatusDocument.Hold, host: String? = nil) {
+        if let host { return remote(AlertText.stop(hold, host: host), CoreslotID(hold.id).map { .stop($0) }, on: host) }
         let (runner, inspector, name) = (runner, feed.inspector, SafeText.display(hold.name))
         let who = "pid \(hold.pid), started unknown, hold \(name)"
         guard let binary, !acting else { return Log.actions.say("stop not asked, \(acting ? "another action is in flight" : "no coreslot"): \(who)") }
@@ -251,6 +273,12 @@ final class Store {
                 await source?.readNow()
             }
         }
+    }
+
+    /// Asks `alert`, then runs `action` on `host`; nothing for an id outside the grammar.
+    private func remote(_ alert: AlertText.Alert, _ action: CoreslotAction?, on host: String) {
+        guard let action else { return }
+        Task { if ask(alert.title, alert.message, alert.confirm) { await hostReader.act(action, on: host) } }
     }
 
     /// Runs `action` with the `coreslot` in use; `then` sees how it ended before the next reading
@@ -308,6 +336,7 @@ final class Store {
         await take(await newSource().read())
         await reportTask?.value
         await dockerTask?.value
+        await hostReader.readAll()
     }
     #endif
 

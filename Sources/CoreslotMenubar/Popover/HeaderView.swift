@@ -1,18 +1,27 @@
 import AppKit
+import CoreslotKit
 import SwiftUI
 
 struct HeaderView: View {
     let model: PopoverModel
     let openTimeline: () -> Void
+    /// Another machine's detail: its name, and a way back.
+    var host: String?
+    var back: () -> Void = {}
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("coreslot").font(.headline)
+                if let host {
+                    Button("‹ This Mac", action: back).buttonStyle(.borderless)
+                    Text(SafeText.display(host)).font(.headline).lineLimit(1).truncationMode(.middle)
+                } else {
+                    Text("coreslot").font(.headline)
+                }
                 if let level = model.level {
                     HStack(spacing: 5) {
-                        Circle().fill(dot).frame(width: 7, height: 7)
+                        Circle().fill(Self.dot(model.tone)).frame(width: 7, height: 7)
                         Text(level).font(.callout)
                     }
                     .accessibilityElement(children: .combine)
@@ -52,8 +61,8 @@ struct HeaderView: View {
         .padding(.vertical, 10)
     }
 
-    private var dot: Color {
-        switch model.tone {
+    static func dot(_ tone: PopoverModel.Tone) -> Color {
+        switch tone {
         case .calm: .green
         case .tight: .yellow
         case .critical: .red

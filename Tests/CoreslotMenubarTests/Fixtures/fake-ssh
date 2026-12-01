@@ -1,0 +1,36 @@
+#!/bin/sh
+# Stands in for ssh in the app's tests and connects nowhere. It logs its arguments to
+# $FAKE_SSH_LOG, checks the options and the `--`, then runs the remote string in a cleared
+# environment whose PATH finds the fake coreslot in bin/ beside it first and whose HOME is the
+# empty home/ beside it. $FAKE_SSH_MODE makes it act as ssh does when things go wrong.
+dir=$(cd "$(dirname "$0")" && pwd -P)
+line=$(for a in "$@"; do printf '%s\037' "$a"; done)
+printf '%s\n' "$line" >> "$FAKE_SSH_LOG" # one write, so hosts read in parallel log whole lines
+if [ $# -ne 11 ] || [ "$1 $2 $3 $4 $5 $6 $7 $8 $9" != "-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 --" ]; then
+    echo "fake-ssh: unexpected arguments" >&2
+    exit 98
+fi
+shift 9
+host=$1 remote=$2
+case "$FAKE_SSH_MODE" in
+connect) echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255 ;;
+auth) echo "$host: Permission denied (publickey,password)." >&2; exit 255 ;;
+sleep) exec sleep 30 ;;
+slow) sleep 1 ;;
+esac
+# Never a coreslot outside this rig: the PATH line the remote string carries, the part before its
+# first "; coreslot ", must find the fake. A string without one stops here too.
+found= prefix=${remote%%; coreslot *}
+[ "$prefix" != "$remote" ] && found=$(env -i HOME="$dir/home" PATH="$dir/bin:/usr/bin:/bin" sh -c "$prefix; command -v coreslot")
+if [ "$found" != "$dir/bin/coreslot" ]; then
+    echo "fake-ssh: coreslot resolves to '$found', outside the rig" >&2
+    exit 99
+fi
+env -i HOME="$dir/home" PATH="$dir/bin:/usr/bin:/bin" FAKE_CORESLOT_LOG="$FAKE_CORESLOT_LOG" \
+    FAKE_CORESLOT_EXIT="$FAKE_CORESLOT_EXIT" FAKE_CORESLOT_FIXTURE="$FAKE_CORESLOT_FIXTURE" sh -c "$remote"
+code=$?
+case "$FAKE_SSH_MODE" in
+drop) echo "Connection to $host closed by remote host." >&2; exit 255 ;;
+linger) sleep 20 & ;; # as a connection master does, it keeps stdout and stderr open
+esac
+exit $code
