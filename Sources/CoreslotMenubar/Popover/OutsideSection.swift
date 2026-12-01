@@ -122,7 +122,8 @@ struct OutsideListView: View {
             if let next { Text(next.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if store.outsideUnread { Text("The process table could not be read.").foregroundStyle(.secondary) }
             if let list = store.outside {
-                let zones = list.zones(outsideMiB: outsideMiB)?.zones ?? []
+                Text(OutsideList.footprintNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                let zones = list.zones(outsideMiB: outsideMiB).zones
                 let rows = VStack(alignment: .leading, spacing: 3) {
                     ForEach(list.rows, id: \.app.processIdentifier) { row in
                         OutsideRowView(row: row, zone: zones.firstIndex { $0.pid == row.app.processIdentifier }, bar: next.map { list.bar(row, shortMiB: $0.shortMiB) },
@@ -133,7 +134,7 @@ struct OutsideListView: View {
                 ScrollsPast(count: list.rows.count, rowHeight: 20) { rows }
                 Button { expanded.toggle() } label: {
                     HStack {
-                        ZoneSwatch(docker: false, zone: zones.firstIndex { $0.pid == nil })
+                        ZoneSwatch(docker: false, zone: zones.firstIndex { $0.pid == nil && !$0.compressed })
                         Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2)
                         Text(list.yours.name)
                         Spacer(minLength: 6)
@@ -153,6 +154,15 @@ struct OutsideListView: View {
                         .padding(.leading, 14)
                         .foregroundStyle(.secondary)
                     }
+                }
+                if zones.contains(where: \.compressed), let s = list.system {
+                    HStack {
+                        RoundedRectangle(cornerRadius: 2).fill(Palette.compressed).frame(width: 8, height: 8)
+                        Text("Compressed memory, holding \(Formatting.gib(s.storedMiB))")
+                        Spacer(minLength: 6)
+                        Text(Formatting.gib(s.compressorMiB)).monospacedDigit()
+                    }
+                    .foregroundStyle(.secondary)
                 }
                 HStack {
                     Text("System and other users")
@@ -188,6 +198,7 @@ private struct OutsideRowView: View {
                 if !row.also.isEmpty {
                     Text("also " + row.also.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
+                Text(row.detail).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
             }
             Spacer(minLength: 6)
             if row.runsJobs {

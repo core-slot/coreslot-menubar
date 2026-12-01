@@ -8,6 +8,8 @@ enum Palette {
     /// Docker's slate.
     static let docker = Color(red: 0.42, green: 0.48, blue: 0.56)
     static let outside = Color.secondary.opacity(0.55)
+    /// The compressor's RAM: outside's grey, paler than its zones and its plain rest.
+    static let compressed = Color.secondary.opacity(0.3)
     /// Each zone's step from its family's tone, in order: lighter and darker in turn, all five
     /// apart, and none the tone itself, so the last zone stands apart from the plain rest.
     private static let steps = [1.5, -1, 2, -2, 1]
@@ -29,6 +31,7 @@ enum Palette {
         case .hold(let c), .holdReserved(let c): label(c)
         case .outside, .zone(docker: false, _): outside
         case .docker, .zone(docker: true, _): docker
+        case .compressed: compressed
         case .used: coreslot
         case .reserved(let short): short ? .orange : coreslot
         case .room: Color.primary.opacity(0.07)

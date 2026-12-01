@@ -2,10 +2,12 @@ import Foundation
 import Testing
 @testable import CoreslotKit
 
-/// A made-up process table: nothing here reads or touches a real process.
+/// A made-up process table and compressor: nothing here reads or touches a real process.
 private struct Table: ProcessTable {
     let entries: [ProcessEntry]?
+    var figures: SystemMemory?
     func list() -> [ProcessEntry]? { entries }
+    func memory() -> SystemMemory? { figures }
 }
 
 /// A made-up app that counts the calls it gets and quits nothing.
@@ -27,8 +29,9 @@ private final class App: RunningApp {
 
 private let mine: UInt32 = 501
 
-private func p(_ pid: Int32, _ ppid: Int32, _ coalition: UInt64?, _ mib: Int64, _ name: String = "proc", uid: UInt32 = mine) -> ProcessEntry {
-    ProcessEntry(pid: pid, ppid: ppid, uid: uid, name: name, coalition: coalition, footprint: mib << 20)
+/// `ram`: its resident size, 0 by default.
+private func p(_ pid: Int32, _ ppid: Int32, _ coalition: UInt64?, _ mib: Int64, _ name: String = "proc", uid: UInt32 = mine, ram: Int64 = 0) -> ProcessEntry {
+    ProcessEntry(pid: pid, ppid: ppid, uid: uid, name: name, coalition: coalition, footprint: mib << 20, resident: ram << 20)
 }
 
 /// The busy fixture: holds at pids 41001–41003, waiting tickets at 41010–41012.
@@ -36,9 +39,10 @@ private func busy(_ change: ((inout [String: Any]) -> Void)? = nil) throws -> St
     try StatusDocument.decode(Fixture.data("status-v2-busy.json", change))
 }
 
-private func scan(_ entries: [ProcessEntry], _ apps: [App], doc: StatusDocument? = nil, vm: Bool = false, me: Int32 = 9999) throws -> OutsideList {
+private func scan(_ entries: [ProcessEntry], _ apps: [App], doc: StatusDocument? = nil, vm: Bool = false, me: Int32 = 9999,
+                  system: SystemMemory? = nil) throws -> OutsideList {
     let d = try doc ?? busy()
-    return try #require(OutsideScan(table: Table(entries: entries), apps: { apps }, uid: mine, me: me)
+    return try #require(OutsideScan(table: Table(entries: entries, figures: system), apps: { apps }, uid: mine, me: me)
         .scan(holds: d.holds, tickets: d.tickets, dockerVMPresent: vm))
 }
 
@@ -156,30 +160,72 @@ private let dockerProcesses = [
 }
 
 @Suite struct OutsideZoneTests {
-    /// Five apps and the person's other processes (700); Music, the sixth, is in the rest.
+    /// Five apps and the person's other processes (700), all in RAM; Music, the sixth, is in the rest.
     private func list() throws -> OutsideList {
-        try scan([p(100, 1, 7, 3000), p(200, 1, 8, 1100), p(300, 1, 9, 500), p(400, 1, 10, 300), p(500, 1, 11, 200), p(900, 1, 12, 700, "node")],
+        try scan([p(100, 1, 7, 3000, ram: 3000), p(200, 1, 8, 1100, ram: 1100), p(300, 1, 9, 500, ram: 500), p(400, 1, 10, 300, ram: 300),
+                  p(500, 1, 11, 200, ram: 200), p(900, 1, 12, 700, "node", ram: 700)],
                  [App(100, "Browser"), App(200, "Code Editor"), App(300, "Chat"), App(400, "Notes"), App(500, "Music")])
+    }
+
+    /// The reference Mac: outside 39.4 GiB; the compressor occupies 21.5 GiB of RAM holding
+    /// 48.6 GiB; 20.1 GiB in swap. Safari 22.5 GiB with 4.1 in RAM, Chrome 21.0 with 8.7; the five
+    /// largest in RAM (18 707 MiB) and the compressor come to 40 723, more than the part.
+    private let segment: Int64 = 40346
+    private let reference = SystemMemory(compressorMiB: 22016, storedMiB: 49766, swapMiB: 20582)
+    private func compressed(_ system: SystemMemory? = nil) throws -> OutsideList {
+        try scan([p(100, 1, 7, 23040, ram: 4198), p(200, 1, 8, 21504, ram: 8909), p(300, 1, 9, 3600, ram: 3000), p(400, 1, 10, 1500, ram: 1100),
+                  p(500, 1, 11, 900, ram: 700), p(900, 1, 12, 2000, "node", ram: 1500)],
+                 [App(100, "Safari"), App(200, "Chrome"), App(300, "Code Editor"), App(400, "Chat"), App(500, "Mail")], system: system ?? reference)
     }
 
     // Mutation: zones in the scan's order, the person's other processes last; red.
     // Mutation: the rest as `remainder(outsideMiB:)`, without the rows past five; the sum misses, red.
     @Test func theFiveLargestFirstAndTheRestAddUpToThePart() throws {
-        let z = try #require(try list().zones(outsideMiB: 7000))
+        let z = try list().zones(outsideMiB: 7000)
         #expect(z.zones.map(\.name) == ["Browser", "Code Editor", "Your other processes", "Chat", "Notes"])
         #expect(z.zones.map(\.mib) == [3000, 1100, 700, 500, 300] && z.zones.map(\.pid) == [100, 200, nil, 300, 400])
-        #expect(z.zones.reduce(0) { $0 + $1.mib } + z.restMiB == 7000)
+        #expect(z.zones.reduce(0) { $0 + $1.mib } + z.restMiB == 7000 && z.zones[0].hover == "Browser: 2.9 GiB in RAM")
     }
 
-    // Mutation: clamp the zones to the part instead of drawing none; red.
-    @Test func fiveAboveThePartGiveNoZones() throws {
-        #expect(try list().zones(outsideMiB: 5599) == nil)
-        #expect(try list().zones(outsideMiB: 5600)?.restMiB == 0)
+    // Mutation: draw the five unscaled; they and the compressor run 377 MiB past the part, red.
+    // Mutation: no zones when they come to more than the part (the plain grey of before); red.
+    @Test func theZonesFitThePartByScalingTheFive() throws {
+        let z = try compressed().zones(outsideMiB: segment)
+        #expect(z.zones.map(\.name) == ["Chrome", "Safari", "Code Editor", "Your other processes", "Chat", "compressed memory"])
+        #expect(z.zones.map(\.mib) == [8729, 4113, 2939, 1469, 1077, 22016] && z.restMiB == 3)
+        #expect(z.zones.reduce(0) { $0 + $1.mib } + z.restMiB == segment)
+        #expect(z.zones.first?.hover == "Chrome: about 8.5 GiB in RAM")
+        // Unscaled where they fit, and not "about".
+        let wide = try compressed().zones(outsideMiB: 50000)
+        #expect(wide.zones.prefix(5).map(\.mib) == [8909, 4198, 3000, 1500, 1100] && wide.zones[1].hover == "Safari: 4.1 GiB in RAM")
+        // The compressor alone past the part: it fills it, and no app zone is drawn.
+        #expect(try compressed().zones(outsideMiB: 20000).zones.map(\.mib) == [20000])
+    }
+
+    // Mutation: the compressor's zone as what it holds (48.6 GiB), not the RAM it occupies; red.
+    @Test func theCompressorZoneIsTheRAMItOccupies() throws {
+        let zone = try #require(try compressed().zones(outsideMiB: segment).zones.last)
+        #expect(zone.compressed && zone.mib == 22016 && zone.pid == nil)
+        #expect(zone.hover == "compressed memory: about 21.5 GiB of RAM, holding 48.6 GiB")
+        // Not read: no compressor zone.
+        #expect(try list().zones(outsideMiB: 7000).zones.contains { $0.compressed } == false)
+    }
+
+    // A helper's shared pages make the resident size above the footprint.
+    // Mutation: no clamp at 0; the editor's is -100, red.
+    @Test func aRowsCompressedOrInSwapIsTheFootprintLessRAM() throws {
+        let list = try compressed()
+        let safari = try #require(list.rows.first { $0.name == "Safari" })
+        #expect(safari.mib == 23040 && safari.ramMiB == 4198 && safari.elsewhereMiB == 18842)
+        #expect(safari.detail == "in RAM 4.1 · compressed or in swap 18.4")
+        let editor = try #require(try scan([p(100, 1, 7, 400, ram: 300), p(101, 100, 7, 100, ram: 300)], [App(100, "Code Editor")]).rows.first)
+        #expect(editor.elsewhereMiB == 0 && editor.detail == "in RAM 0.6")
     }
 
     // Mutation: keep zones of 0 MiB; an empty scan gives the person's other processes at 0, red.
     @Test func anEmptyScanGivesNoZones() throws {
-        #expect(try scan([], []).zones(outsideMiB: 7000) == nil)
+        let z = try scan([], []).zones(outsideMiB: 7000)
+        #expect(z.zones.isEmpty && z.restMiB == 7000)
     }
 }
 

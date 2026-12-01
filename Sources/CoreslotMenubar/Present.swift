@@ -44,6 +44,8 @@ enum Present {
         var hosts: [String] = []
         /// The visible height of the screen the popover is capped by; the window's own screen's by default.
         var screenHeight: CGFloat?
+        /// The made-up process table of a Mac that compresses and swaps heavily.
+        var compressed = false
 
         /// The 0.7.0 document is the queue fixture with keys removed; its record is the queue's.
         var telemetry: String { fixture == "0.7.0" ? "queue" : fixture }
@@ -153,8 +155,13 @@ enum Present {
         .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
         outside("outside", open: false),
         outside("outside-open", open: true),
-        // Lint short while the scan comes to more than the outside part, which stays plain.
+        // Lint short while the five come to more than the outside part: they are scaled to fit.
         outside("outside-short", open: false, headroomMiB: 20000),
+        // Outside 39.4 GiB; two browsers mostly compressed or in swap, the compressor holding
+        // 48.6 GiB in 21.5 GiB of RAM, 20.1 GiB in swap.
+        .init(name: "compressed", fixture: "v2-busy", change: {
+            edit(&$0, "mem") { $0.merge(["machine_mib": 65536, "headroom_mib": 15816, "room_mib": 4506, "free_mib": 4506]) { $1 } }
+        }, outside: true, compressed: true),
         // 1.3 GiB short: the reserved part cut to free memory beside the reserve, in the warning tint.
         .init(name: "bar-shortfall", fixture: "v2-busy", change: {
             edit(&$0, "mem") { $0.merge(["headroom_mib": 10000, "room_mib": -1310, "free_mib": 0, "reserved_mib": 12492]) { $1 } }
@@ -455,7 +462,7 @@ enum Present {
         return Feed(
             find: { _ in found ? Bundle.main.executableURL : nil }, runner: runner, stateDir: telemetry, clock: clock, record: v.record,
             inspector: FixtureInspector(readable: v.readable), signal: { _, _ in EPERM },
-            processTable: FixtureProcesses(), apps: { fixtureApps })
+            processTable: FixtureProcesses(compressed: v.compressed), apps: { fixtureApps })
     }
 
     /// Two hours of made-up record before `then`, written under the temporary directory, never a
@@ -638,7 +645,7 @@ enum Present {
 private let fixtureApps = [
     FixtureApp(2100, "Example Browser"), FixtureApp(2200, "Code Studio"), FixtureApp(2210, "Preview Helper"), FixtureApp(2300, "Team Chat"),
     FixtureApp(2400, "Shell Window"), FixtureApp(2500, "Docker Desktop", bundle: OutsideScan.dockerBundle, regular: false),
-    FixtureApp(2600, "Finder", bundle: "com.apple.finder"), FixtureApp(2700, "Menu Helper", regular: false),
+    FixtureApp(2600, "Finder", bundle: "com.apple.finder"), FixtureApp(2700, "Menu Helper", regular: false), FixtureApp(2900, "Other Browser"),
 ]
 
 private final class FixtureApp: RunningApp, Sendable {
@@ -662,13 +669,23 @@ private final class FixtureApp: RunningApp, Sendable {
 }
 
 /// A made-up process table: the busy fixture's jobs under the shell window's coalition, Docker
-/// Desktop with its VM, and the person's other processes. No real process is read.
+/// Desktop with its VM, and the person's other processes, all in RAM. `compressed`: the
+/// `compressed` variant's Mac instead. No real process or figure is read.
 private struct FixtureProcesses: ProcessTable {
+    var compressed = false
+
     func list() -> [ProcessEntry]? {
         let me = getuid()
-        let p = { (pid: Int32, ppid: Int32, coalition: UInt64?, mib: Int64, name: String) in
-            ProcessEntry(pid: pid, ppid: ppid, uid: me, name: name, coalition: coalition, footprint: mib << 20)
+        let q = { (pid: Int32, ppid: Int32, coalition: UInt64?, mib: Int64, name: String, ram: Int64?) in
+            ProcessEntry(pid: pid, ppid: ppid, uid: me, name: name, coalition: coalition, footprint: mib << 20, resident: (ram ?? mib) << 20)
         }
+        if compressed {
+            return [
+                q(2100, 1, 21, 23040, "Example Browser", 4198), q(2900, 1, 29, 21504, "Other Browser", 8909), q(2200, 1, 22, 3600, "Code Studio", 3000),
+                q(2300, 1, 23, 1500, "Team Chat", 1100), q(2600, 1, 26, 300, "Finder", 250), q(2801, 1, 28, 2000, "node", 1500),
+            ]
+        }
+        let p = { (pid: Int32, ppid: Int32, coalition: UInt64?, mib: Int64, name: String) in q(pid, ppid, coalition, mib, name, nil) }
         return [
             p(2100, 1, 21, 1200, "Example Browser"), p(2101, 2100, 21, 800, "Helper"), p(2102, 2100, 21, 600, "Helper"), p(2103, 2100, 21, 400, "Helper"),
             p(2200, 1, 22, 900, "Code Studio"), p(2210, 2200, 22, 200, "Preview Helper"), p(2300, 1, 23, 700, "Team Chat"),
@@ -683,6 +700,8 @@ private struct FixtureProcesses: ProcessTable {
             ProcessEntry(pid: 1, ppid: 0, uid: 0, name: "launchd", coalition: nil, footprint: 0),
         ]
     }
+
+    func memory() -> SystemMemory? { compressed ? SystemMemory(compressorMiB: 22016, storedMiB: 49766, swapMiB: 20582) : nil }
 }
 
 private struct FixtureScreen: ScreenFrames {

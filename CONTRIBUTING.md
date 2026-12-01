@@ -116,8 +116,11 @@ only watching at red; `watch-nobody`, every job marked do-not-stop at red; `bar-
 bar split by job beside Docker's VM; `bar-shortfall`, the jobs reserving more than is free; the
 outside block over a made-up process table, against the next job's shortfall, one app quitting
 and one offered Force Quit, the bar's outside part in five zones, closed and muted, `outside`, and
-open and sharp, `outside-open`; closed, with the shortfall while the scan comes to more than the
-outside part, which stays plain, `outside-short`. Every popover name scans the made-up process
+open and sharp, `outside-open`; closed, with the shortfall while the five apps' memory in RAM
+comes to more than the outside part, their zones scaled to fit, `outside-short`; open on a Mac
+that compresses and swaps heavily, outside 39.4 GiB, two browsers mostly compressed or in swap,
+the compressor holding 48.6 GiB in 21.5 GiB of RAM and 20.1 GiB in swap, `compressed`.
+Every popover name scans the made-up process
 table once, as the open popover does. `chips` shows every
 waiting reason's chip. `alert-stop`,
 `alert-cancel` and `alert-refused` show the stop confirmation (with a command line holding hidden

@@ -10,17 +10,36 @@ package struct ProcessEntry: Sendable, Equatable {
     package let name: String
     /// Its resource coalition (`proc_pidinfo` flavour 20); nil when that cannot be read.
     package let coalition: UInt64?
-    /// `ri_phys_footprint`, in bytes; 0 when it cannot be read.
+    /// `ri_phys_footprint`, in bytes, its compressed and swapped pages at full size, as Activity
+    /// Monitor shows it; 0 when it cannot be read.
     package let footprint: Int64
+    /// `ri_resident_size`, in bytes: what is in RAM now, a shared page counted in each process.
+    package let resident: Int64
 
-    package init(pid: Int32, ppid: Int32, uid: UInt32, name: String, coalition: UInt64?, footprint: Int64) {
-        (self.pid, self.ppid, self.uid, self.name, self.coalition, self.footprint) = (pid, ppid, uid, name, coalition, footprint)
+    package init(pid: Int32, ppid: Int32, uid: UInt32, name: String, coalition: UInt64?, footprint: Int64, resident: Int64 = 0) {
+        (self.pid, self.ppid, self.uid, self.name, self.coalition, self.footprint, self.resident) = (pid, ppid, uid, name, coalition, footprint, resident)
+    }
+}
+
+/// The compressor and swap, in MiB: the compressor occupies `compressorMiB` of RAM and holds
+/// `storedMiB` of pages; `swapMiB` is on disk.
+package struct SystemMemory: Sendable, Equatable {
+    package let compressorMiB: Int64, storedMiB: Int64, swapMiB: Int64
+
+    package init(compressorMiB: Int64, storedMiB: Int64, swapMiB: Int64) {
+        (self.compressorMiB, self.storedMiB, self.swapMiB) = (compressorMiB, storedMiB, swapMiB)
     }
 }
 
 package protocol ProcessTable: Sendable {
     /// Every process; nil when the table cannot be listed. Only reads.
     func list() -> [ProcessEntry]?
+    /// The compressor and swap, read once per scan; nil when they cannot be read. Only reads.
+    func memory() -> SystemMemory?
+}
+
+extension ProcessTable {
+    package func memory() -> SystemMemory? { nil }
 }
 
 /// An app of the person's session, as `NSWorkspace` lists it; the outside list quits only through it.
@@ -95,11 +114,17 @@ package struct OutsideScan {
             return ancestors(p.pid).lazy.map(Key.tree).first { members[$0] != nil }
         }
         let busy = Set(jobs.compactMap { byPID[$0].flatMap(group) })
-        var bytes: [Key: Int64] = [:], yours: [String: Int64] = [:]
+        var (bytes, ram, yours, yoursRAM) = ([Key: Int64](), [Key: Int64](), [String: Int64](), Int64(0))
         for p in procs where !jobs.contains(p.pid) {
             let key = group(p)
             if dockerVMPresent, key == .docker, Self.dockerVMs.contains(p.name) { continue }
-            if let key { bytes[key, default: 0] += p.footprint } else if p.uid == uid { yours[p.name, default: 0] += p.footprint }
+            if let key {
+                bytes[key, default: 0] += p.footprint
+                ram[key, default: 0] += p.resident
+            } else if p.uid == uid {
+                yours[p.name, default: 0] += p.footprint
+                yoursRAM += p.resident
+            }
         }
         let rows = members.map { key, group in
             // Named after the outermost app: none of its ancestors is another app of the group.
@@ -110,14 +135,14 @@ package struct OutsideScan {
             let runsJobs = busy.contains(key)
             return OutsideList.Row(
                 name: Self.name(outer), also: sorted.filter { $0 !== outer }.map(Self.name), mib: OutsideList.mib(bytes[key] ?? 0),
-                app: outer, isDocker: docker, runsJobs: runsJobs,
+                ramMiB: OutsideList.mib(ram[key] ?? 0), app: outer, isDocker: docker, runsJobs: runsJobs,
                 quits: !runsJobs && outer.processIdentifier != me && outer.bundleIdentifier != "com.apple.finder" && (outer.isRegular || docker))
         }
         let top = yours.map { OutsideList.Named(name: SafeText.display($0), mib: OutsideList.mib($1)) }
         return OutsideList(
             rows: rows.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) },
-            yours: .init(name: "Your other processes", mib: OutsideList.mib(yours.values.reduce(0, +))),
-            yoursTop: Array(top.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5)))
+            yours: .init(name: "Your other processes", mib: OutsideList.mib(yours.values.reduce(0, +)), ramMiB: OutsideList.mib(yoursRAM)),
+            yoursTop: Array(top.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5)), system: table.memory())
     }
 
     static func name(_ app: any RunningApp) -> String {
@@ -133,6 +158,8 @@ package struct OutsideList {
         /// The other apps of its coalition, under its name.
         package let also: [String]
         package let mib: Int64
+        /// What of it is in RAM now.
+        package let ramMiB: Int64
         /// The instance the list was built from: the one quit, and only through `Quitting`.
         package let app: any RunningApp
         package let isDocker: Bool
@@ -140,11 +167,22 @@ package struct OutsideList {
         package let runsJobs: Bool
         /// Quit is offered: a `.regular` app or Docker Desktop, not Finder, not this app, running no job.
         package let quits: Bool
+
+        /// Compressed or in swap: the footprint less what is in RAM, never below 0, as resident
+        /// pages shared with other processes can come to more than the footprint.
+        package var elsewhereMiB: Int64 { max(0, mib - ramMiB) }
+
+        /// "in RAM 4.1 · compressed or in swap 18.4", in GiB; the second part when it shows.
+        package var detail: String {
+            let elsewhere = Formatting.gibNumber(elsewhereMiB)
+            return "in RAM \(Formatting.gibNumber(ramMiB))" + (elsewhere == "0.0" ? "" : " · compressed or in swap \(elsewhere)")
+        }
     }
 
     package struct Named: Sendable, Equatable {
         package let name: String
         package let mib: Int64
+        var ramMiB: Int64 = 0
     }
 
     package struct ShortBar: Sendable, Equatable {
@@ -158,19 +196,37 @@ package struct OutsideList {
     package let yours: Named
     /// "Your other processes" by name, the five largest.
     package let yoursTop: [Named]
+    /// The compressor and swap, read with the table; nil when they could not be read.
+    package let system: SystemMemory?
+
+    /// Said under the list's first line: the rows' figures are footprints.
+    package static let footprintNote = "Each app's size includes its compressed and swapped memory, as in Activity Monitor, "
+        + "so the sizes add up to more than outside; macOS does not say per app how much is compressed and how much is in swap."
 
     static func mib(_ bytes: Int64) -> Int64 { (bytes + (1 << 19)) >> 20 }
 
     /// "System and other users": outside less every row above, never below 0.
     package func remainder(outsideMiB: Int64) -> Int64 { max(0, outsideMiB - rows.reduce(0) { $0 + $1.mib } - yours.mib) }
 
-    /// The bar's outside part by what it is made of: the five largest rows, the person's other
-    /// processes among them (`pid` nil), largest first, then everything else. Nil when the five
-    /// come to more than `outsideMiB`: the scan and the reading are from different moments, and the
-    /// part stays plain rather than drawn to a wrong scale.
-    package func zones(outsideMiB: Int64) -> (zones: [Zone], restMiB: Int64)? {
-        Zone.five(rows.map { Zone(name: $0.name, mib: $0.mib, pid: $0.app.processIdentifier) } + [Zone(name: yours.name, mib: yours.mib, pid: nil)],
-                  of: outsideMiB)
+    /// The bar's outside part by what it is made of: the five largest rows by memory in RAM, the
+    /// person's other processes among them (`pid` nil), largest first; the RAM the compressor
+    /// occupies; then the plain rest. A shared page counts in each process's RAM, so when the five
+    /// and the compressor come to more than the part, the five are scaled down together to fit
+    /// and their figures are "about"; the compressor keeps its size, cut to the part.
+    package func zones(outsideMiB: Int64) -> (zones: [Zone], restMiB: Int64) {
+        let (part, g) = (max(0, outsideMiB), Formatting.gib)
+        let top = Zone.largest(rows.map { Zone(name: $0.name, mib: $0.ramMiB, pid: $0.app.processIdentifier) } + [Zone(name: yours.name, mib: yours.ramMiB, pid: nil)])
+        let compressor = min(max(0, system?.compressorMiB ?? 0), part)
+        let (sum, room) = (top.reduce(0) { $0 + $1.mib }, part - compressor)
+        var zones = top.map { z in
+            let mib = sum > room ? z.mib * room / sum : z.mib
+            return Zone(name: z.name, mib: mib, pid: z.pid, hover: "\(z.name): \(sum > room ? "about " : "")\(g(mib)) in RAM")
+        }.filter { $0.mib > 0 }
+        if let s = system, compressor > 0 {
+            zones.append(Zone(name: "compressed memory", mib: compressor, compressed: true,
+                              hover: "compressed memory: about \(g(s.compressorMiB)) of RAM, holding \(g(s.storedMiB))"))
+        }
+        return (zones, part - zones.reduce(0) { $0 + $1.mib })
     }
 
     /// The closed line's figure: "39.3 GiB", and under the next job's shortfall (`next`'s)
@@ -235,8 +291,28 @@ package struct DarwinProcessTable: ProcessTable {
             if name.count >= 15, (OutsideScan.dockerVMs + [OutsideScan.dockerBackend]).contains(where: { $0.hasPrefix(name) }) {
                 name = Self.path(pid).map { URL(filePath: $0).lastPathComponent } ?? name
             }
-            return ProcessEntry(pid: pid, ppid: kp.kp_eproc.e_ppid, uid: uid, name: name, coalition: Self.coalition(pid), footprint: Self.footprint(pid))
+            let (footprint, resident) = Self.usage(pid)
+            return ProcessEntry(pid: pid, ppid: kp.kp_eproc.e_ppid, uid: uid, name: name, coalition: Self.coalition(pid), footprint: footprint, resident: resident)
         }
+    }
+
+    private static let host = mach_host_self()
+
+    /// `host_statistics64(HOST_VM_INFO64)`: the pages the compressor occupies
+    /// (`compressor_page_count`, `vm_stat`'s "occupied by compressor") and those it holds
+    /// (`total_uncompressed_pages_in_compressor`, "stored in compressor"); `vm.swapusage`'s used bytes.
+    package func memory() -> SystemMemory? {
+        var vm = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+        let read = withUnsafeMutablePointer(to: &vm) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(Self.host, HOST_VM_INFO64, $0, &count) }
+        }
+        var (swap, size) = (xsw_usage(), MemoryLayout<xsw_usage>.size)
+        guard read == KERN_SUCCESS, sysctlbyname("vm.swapusage", &swap, &size, nil, 0) == 0 else { return nil }
+        let page = Int64(sysconf(_SC_PAGESIZE))
+        return SystemMemory(compressorMiB: OutsideList.mib(Int64(vm.compressor_page_count) * page),
+                            storedMiB: OutsideList.mib(Int64(clamping: vm.total_uncompressed_pages_in_compressor) * page),
+                            swapMiB: OutsideList.mib(Int64(clamping: swap.xsu_used)))
     }
 
     private static func path(_ pid: pid_t) -> String? {
@@ -254,11 +330,12 @@ package struct DarwinProcessTable: ProcessTable {
         return ids.0
     }
 
-    private static func footprint(_ pid: pid_t) -> Int64 {
+    /// The footprint and the resident size, from one `proc_pid_rusage`; 0 when it cannot be read.
+    private static func usage(_ pid: pid_t) -> (footprint: Int64, resident: Int64) {
         var info = rusage_info_v0()
         let ok = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V0, $0) == 0 }
         }
-        return ok ? Int64(clamping: info.ri_phys_footprint) : 0
+        return ok ? (Int64(clamping: info.ri_phys_footprint), Int64(clamping: info.ri_resident_size)) : (0, 0)
     }
 }

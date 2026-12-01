@@ -6,11 +6,20 @@ package struct Zone: Sendable, Equatable {
     package let name: String
     package let mib: Int64
     package var pid: Int32?
+    /// The outside part's compressor, drawn in a tone of its own.
+    package var compressed = false
+    /// What the pointer reads on it; by default "name: about size".
+    package var hover: String?
+
+    /// The five largest of `all` above 0, largest first.
+    static func largest(_ all: [Zone]) -> [Zone] {
+        Array(all.filter { $0.mib > 0 }.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5))
+    }
 
     /// The five largest of `all`, largest first, and what is left of `partMiB`, the part's plain
     /// rest. Nil without any, or when `whole` (the five when not given) comes to more than the part.
     static func five(_ all: [Zone], of partMiB: Int64, whole: Int64? = nil) -> (zones: [Zone], restMiB: Int64)? {
-        let top = Array(all.filter { $0.mib > 0 }.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5))
+        let top = largest(all)
         let sum = top.reduce(0) { $0 + $1.mib }
         guard !top.isEmpty, (whole ?? sum) <= partMiB else { return nil }
         return (top, partMiB - sum)

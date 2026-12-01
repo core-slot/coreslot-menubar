@@ -54,6 +54,8 @@ struct MemoryModel {
         /// A zone of the outside or the Docker part, by its place among that part's zones: what one
         /// row of its block takes.
         case zone(docker: Bool, index: Int)
+        /// The RAM the compressor occupies, after the outside part's zones.
+        case compressed
     }
 
     struct Segment: Identifiable {
@@ -118,7 +120,9 @@ struct MemoryModel {
             }
             let zoned = kind == .outside ? outside?.zones(outsideMiB: s.mib) : kind == .docker ? docker?.zones(vmMiB: s.mib) : nil
             guard let z = zoned else { return [(kind, s.mib, hold, nil)] }
-            return z.zones.enumerated().map { (.zone(docker: kind == .docker, index: $0), $1.mib, nil, "\($1.name): about \(Formatting.gib($1.mib))") }
+            return z.zones.enumerated().map { i, zone in
+                (zone.compressed ? .compressed : .zone(docker: kind == .docker, index: i), zone.mib, nil, zone.hover ?? "\(zone.name): about \(Formatting.gib(zone.mib))")
+            }
                 + [(kind, z.restMiB, nil, nil)]
         }
         return parts.enumerated().map { i, p in
