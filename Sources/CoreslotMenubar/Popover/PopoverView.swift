@@ -8,15 +8,19 @@ extension EnvironmentValues {
     @Entry var opensByJob = false
     /// Opens the outside list.
     @Entry var opensOutside = false
+    /// Opens the Docker block.
+    @Entry var opensDocker = false
 }
 
 /// The popover: header, memory, running, waiting, the last 30 minutes, footer.
 struct PopoverView: View {
     let store: Store
     let openTimeline: () -> Void
-    /// The Docker block lit for a moment: the popover does not scroll, so a click on the bar's
-    /// Docker part points at the block this way.
+    /// A click on the bar's Docker part opens the block and lights it for a moment: the popover
+    /// does not scroll, so this points at it.
     @State private var dockerLit = false
+    @State private var docker = DockerDisclosure()
+    @Environment(\.opensDocker) private var opensDocker
 
     var body: some View {
         let model = store.popover
@@ -33,6 +37,7 @@ struct PopoverView: View {
             case .live(let live):
                 Divider()
                 MemorySection(model: live.memory, store: store) {
+                    docker.open()
                     withAnimation { dockerLit = true }
                     Task {
                         try? await Task.sleep(for: .seconds(1))
@@ -43,9 +48,12 @@ struct PopoverView: View {
                 Divider()
                 ListsSection(store: store, live: live)
                 Divider()
-                let docker = DockerModel(store.dockerShown)
-                if !docker.isEmpty {
-                    DockerSection(model: docker, highlighted: dockerLit)
+                let dockerModel = DockerModel(store.dockerShown)
+                if !dockerModel.isEmpty {
+                    // Closed with the popover, as the outside list is.
+                    DockerSection(model: dockerModel, disclosure: $docker, highlighted: dockerLit)
+                        .onAppear { if opensDocker { docker.open() } }
+                        .onDisappear { docker.close() }
                     Divider()
                 }
                 RecentStrip(model: live.strip)
