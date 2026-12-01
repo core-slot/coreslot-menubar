@@ -26,6 +26,7 @@ struct PopoverView: View {
             case .live(let live):
                 Divider()
                 MemorySection(model: live.memory)
+                WatchLineView(line: live.watch, store: store)
                 Divider()
                 ListsSection(store: store, live: live)
                 Divider()

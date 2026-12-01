@@ -25,6 +25,7 @@ struct PopoverModel {
         let failure: String?
         /// "While check runs, no new job starts", under the Running heading.
         let quietLine: String?
+        let watch: WatchLine
     }
 
     let level: String?
@@ -193,7 +194,7 @@ extension Store {
             memory: memory(doc), running: doc.holds.map { runningRow($0, watch: doc.watch) }, waiting: rows,
             recordNote: off && !rows.isEmpty ? "coreslot's local record looks off, so no reasons or usual times are shown." : nil,
             strip: strip(doc, recordOff: off), totals: totals,
-            failure: failure.flatMap { now < $0.until ? $0.text : nil }, quietLine: QuietLine.text(doc.holds))
+            failure: failure.flatMap { now < $0.until ? $0.text : nil }, quietLine: QuietLine.text(doc.holds), watch: watchLine(doc))
     }
 
     private func memory(_ doc: StatusDocument) -> MemoryModel {

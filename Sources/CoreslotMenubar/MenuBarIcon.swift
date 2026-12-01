@@ -7,27 +7,32 @@ enum MenuBarIcon {
     static let size = NSSize(width: 18, height: 18)
     private static var cache: [String: NSImage] = [:]
 
-    static func image(for state: IconState) -> NSImage {
-        let key = String(describing: state)
+    /// The glyph, followed by `count` in the menu bar's font with tabular digits when given.
+    static func image(for state: IconState, count: Int? = nil) -> NSImage {
+        let key = "\(state) \(count ?? 0)"
         if let image = cache[key] { return image }
-        let image = NSImage(size: size, flipped: false) { _ in
+        let digits = count.map { NSAttributedString(string: "\($0)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)]) }
+        let width = digits.map { size.width + 1 + ceil($0.size().width) } ?? size.width
+        let image = NSImage(size: NSSize(width: width, height: size.height), flipped: false) { _ in
             draw(state)
+            if let digits { digits.draw(at: NSPoint(x: size.width + 1, y: (size.height - digits.size().height) / 2)) }
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = words(state)
+        image.accessibilityDescription = words(state, count: count)
         cache[key] = image
         return image
     }
 
-    static func words(_ state: IconState) -> String {
-        switch state {
+    static func words(_ state: IconState, count: Int? = nil) -> String {
+        let words = switch state {
         case .idle: "coreslot: nothing running"
         case .running: "coreslot: running"
         case .waiting: "coreslot: commands waiting"
         case .pressure: "coreslot: memory pressure"
         case .unavailable: "coreslot: unavailable"
         }
+        return words + (count.map { ", \($0) \($0 == 1 ? "job" : "jobs") waiting" } ?? "")
     }
 
     nonisolated private static let square = NSRect(x: 3, y: 1.5, width: 12, height: 12)

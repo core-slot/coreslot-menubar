@@ -127,6 +127,7 @@ extension Store {
     /// sent and still not shown was not taken yet. A move sent is settled; a start, once its
     /// ticket left or its request goes unanswered.
     func settle(_ doc: StatusDocument?) {
+        if watchAsked?.sent == true { watchAsked = nil }
         guard let doc else { return }
         if moving?.sent == true || !doc.tickets.contains(where: { $0.id == moving?.id && $0.live }) { moving = nil }
         starting = starting.filter { id in

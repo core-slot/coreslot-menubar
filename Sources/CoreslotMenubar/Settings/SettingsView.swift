@@ -13,6 +13,9 @@ struct SettingsView: View {
         Form {
             BinarySection(store: store)
             StateDirSection(store: store)
+            Section {
+                Toggle("Show the number of waiting jobs in the menu bar", isOn: Binding(get: { store.showsWaitingCount }, set: { store.showsWaitingCount = $0 }))
+            }
             Section { LoginItemRow(item: loginItem) }
         }
         .formStyle(.grouped)

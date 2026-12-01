@@ -116,6 +116,16 @@ enum Present {
             s.drag = (t[2].id, 1, false)
         }),
         .init(name: "quiet", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = $0["label"] as? String != "check@web-app" } }),
+        .init(name: "watch-observe", fixture: "v2-busy", change: {
+            edit(&$0, "watch") { $0.merge(["mode": "observe", "level": "red", "protecting": false, "reason": "observe mode logs what it would stop and stops nothing"]) { $1 } }
+        }),
+        .init(name: "watch-nobody", fixture: "v2-busy", change: {
+            edit(&$0, "holds") { $0["no_stop"] = true }
+            edit(&$0, "watch") { w in
+                w.merge(["level": "red", "protecting": false, "next_victim": "",
+                         "reason": "a round can stop no running command: each is the oldest, still learning, never stopped or marked do-not-stop"]) { $1 }
+            }
+        }),
     ]
 
     /// The confirmations and a refusal, over the queue fixture. An alert draws only while it runs
