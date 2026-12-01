@@ -229,6 +229,11 @@ package struct OutsideList {
         return (zones, part - zones.reduce(0) { $0 + $1.mib })
     }
 
+    /// "in swap on disk 20.1 GiB", under the bar's legend; nil when no swap is used.
+    package var swapLine: String? {
+        system.flatMap { $0.swapMiB > 0 ? "in swap on disk \(Formatting.gib($0.swapMiB))" : nil }
+    }
+
     /// The closed line's figure: "39.3 GiB", and under the next job's shortfall (`next`'s)
     /// "39.3 GiB · 9.9 GiB short".
     package static func figure(outsideMiB: Int64, shortMiB: Int64?) -> String {

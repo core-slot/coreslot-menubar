@@ -80,6 +80,7 @@ struct MemorySection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+                if let swap = model.swap { Text(swap).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
             }
             if let shortfall = model.shortfall {
                 Label(shortfall, systemImage: "exclamationmark.triangle")

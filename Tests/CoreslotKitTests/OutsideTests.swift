@@ -222,6 +222,13 @@ private let dockerProcesses = [
         #expect(editor.elsewhereMiB == 0 && editor.detail == "in RAM 0.6")
     }
 
+    // Mutation: the line whatever swap holds; red at 0.
+    @Test func theSwapLineShowsOnlyWhenSwapIsUsed() throws {
+        #expect(try compressed().swapLine == "in swap on disk 20.1 GiB")
+        #expect(try compressed(.init(compressorMiB: 22016, storedMiB: 49766, swapMiB: 0)).swapLine == nil)
+        #expect(try list().swapLine == nil)
+    }
+
     // Mutation: keep zones of 0 MiB; an empty scan gives the person's other processes at 0, red.
     @Test func anEmptyScanGivesNoZones() throws {
         let z = try scan([], []).zones(outsideMiB: 7000)

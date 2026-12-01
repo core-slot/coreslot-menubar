@@ -93,6 +93,8 @@ struct MemoryModel {
     var jobs: [JobRow] = []
     var legend: [LegendItem] = []
     var shortfall: String?
+    /// "in swap on disk 20.1 GiB" under the legend, from the outside scan, while swap is used.
+    var swap: String?
     /// The bar's outside part, and the next job's shortfall, for the outside list.
     var outsideMiB: Int64 = 0
     var next: (text: String, shortMiB: Int64)?
@@ -319,7 +321,7 @@ extension Store {
             }
             return .init(kind: kind, text: item.text)
         }
-        m.shortfall = bar.shortfall
+        (m.shortfall, m.swap) = (bar.shortfall, outside?.swapLine)
         (m.outsideMiB, m.next) = (bar.segments.first { $0.kind == .outside }?.mib ?? 0, OutsideList.next(doc))
         m.dockerMiB = bar.segments.first { $0.kind == .docker }?.mib
         return m
