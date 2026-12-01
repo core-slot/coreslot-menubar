@@ -6,6 +6,8 @@ struct ReserveAsk: Equatable {
     enum Phase { case sending, sent, notTaken }
     let mib: Int64
     var phase: Phase
+    /// Readings since it was sent that did not show it.
+    var unshown = 0
 }
 
 /// The reserve field while it is open: the value the stepper set, the text shown, and why a typed
@@ -81,6 +83,7 @@ extension Store {
     /// Plain `coreslot trim <id>`: the reservation follows what the job uses.
     func followUse(_ h: StatusDocument.Hold) async {
         guard let id = CoreslotID(h.id) else { return }
+        reserves[h.name] = nil
         await act(.trim(id))
     }
 
@@ -137,8 +140,15 @@ extension Store {
             let hold = doc.holds.first { $0.name == name }
             if hold == nil || hold?.targetMiB == ask.mib {
                 reserves[name] = nil
-            } else if ask.phase == .sent {
+            } else if ask.phase != .sending {
                 reserves[name]?.phase = .notTaken
+                reserves[name]?.unshown += 1
+                // A run older than `trim --to` never shows it: after three readings the row shows
+                // `reserved` again and says so once.
+                if ask.unshown >= 2, let hold {
+                    reserves[name] = nil
+                    failure = ("\(SafeText.display(LabelSplit(hold.label).command)) did not take the reserve of \(Formatting.gib(ask.mib))", now.addingTimeInterval(10))
+                }
             }
         }
         if let e = editing, !doc.holds.contains(where: { $0.name == e.name }) { editing = nil }

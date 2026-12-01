@@ -48,6 +48,7 @@ import Testing
     }
 
     // Mutation: drop the do-not-stop case; the reason is said as coreslot's text, red.
+    // Mutation: title a reason the app has no words for "Protecting when needed."; red.
     // Mutation: name `next_victim`'s asked need instead of its reservation; "8.0 GiB", red.
     @Test func theLineInEachMode() async {
         let fake = FakeCoreslot()
@@ -58,6 +59,9 @@ import Testing
                      "reason": "a round can stop no running command: each is the oldest, still learning, never stopped or marked do-not-stop"])
         await store.readOnce()
         #expect(store.live!.watch.title == "Not protecting:" && store.live!.watch.text == "nothing to stop — every job is marked do-not-stop or too old")
+        watch(fake, ["reason": "a reason a newer coreslot gives"])
+        await store.readOnce()
+        #expect(store.live!.watch.title == "Not protecting:" && store.live!.watch.text == "a reason a newer coreslot gives")
         watch(fake, ["mode": "observe", "mode_source": "config", "next_victim": "01794599400000000000-0000041001-000004-check_web-app"])
         await store.readOnce()
         #expect(store.live!.watch.text == "It logs what it would stop and stops nothing. It would stop check now. (set in config.toml)")

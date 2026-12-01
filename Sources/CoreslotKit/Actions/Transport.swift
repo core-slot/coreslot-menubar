@@ -12,7 +12,7 @@ package enum ActionOutcome: Sendable, Equatable {
     case done
     /// Exit 75: the hold or ticket is gone, or coreslot refused for a reason its line gives.
     case refused(String)
-    /// Exit 64 or 70: a command or flag that coreslot does not know.
+    /// Exit 64: a command or flag that coreslot does not know.
     case tooOld(String)
     /// `ssh` could not connect: nothing was run.
     case unreachable(String)
@@ -100,7 +100,7 @@ func classify(_ r: RunResult, overSSH: Bool) -> ActionOutcome {
     case nil: return overSSH ? .unreachable("ssh could not be started") : .notFound
     case 0: return .done
     case 75: return .refused(first)
-    case 64, 70: return .tooOld(first)
+    case 64: return .tooOld(first)
     case 127: return .notFound
     case 255 where overSSH:
         if let line = lines.first(where: { l in connectErrors.contains { l.contains($0) } }) { return .unreachable(line) }
