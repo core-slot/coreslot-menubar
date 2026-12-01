@@ -33,6 +33,8 @@ enum Present {
         var night = false
         /// What the app was doing when the popover is shown: actions pending, a field open.
         var seed: (@MainActor @Sendable (Store) -> Void)?
+        /// The bar split by job, the first job's parts outlined.
+        var byJob = false
 
         /// The 0.7.0 document is the queue fixture with keys removed; its record is the queue's.
         var telemetry: String { fixture == "0.7.0" ? "queue" : fixture }
@@ -116,6 +118,12 @@ enum Present {
             s.drag = (t[2].id, 1, false)
         }),
         .init(name: "quiet", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = $0["label"] as? String != "check@web-app" } }),
+        // Outside, Docker's VM, coreslot split by job with check's parts outlined, free, the reserve.
+        .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
+        // 1.3 GiB short: the reserved part cut to free memory beside the reserve, in the warning tint.
+        .init(name: "bar-shortfall", fixture: "v2-busy", change: {
+            edit(&$0, "mem") { $0.merge(["headroom_mib": 10000, "room_mib": -1310, "free_mib": 0, "reserved_mib": 12492]) { $1 } }
+        }),
         .init(name: "watch-observe", fixture: "v2-busy", change: {
             edit(&$0, "watch") { $0.merge(["mode": "observe", "level": "red", "protecting": false, "reason": "observe mode logs what it would stop and stops nothing"]) { $1 } }
         }),
@@ -196,7 +204,8 @@ enum Present {
                 store.setVisible(.popover, true)
                 await store.readOnce()
                 variant.seed?(store)
-                show(PopoverView(store: store, openTimeline: {}).environment(\.revealsRowActions, true), kind: "popover", name: name, at: i)
+                show(PopoverView(store: store, openTimeline: {}).environment(\.revealsRowActions, true).environment(\.opensByJob, variant.byJob),
+                     kind: "popover", name: name, at: i)
             }
             try? await Task.sleep(for: .milliseconds(500))
             if let name = chosen.first(where: alerts.contains) { return runAlert(name, fixtures: fixtures) }

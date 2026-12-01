@@ -109,7 +109,8 @@ reading, `night`, written under the temporary directory, and the same with the r
 field open with a value moved into range, a reserve sent, one not taken yet, and a coreslot too old
 to set one; `queue-v2`, each ticket's own reason and a row dragged over the queue with the "Start
 now" zone; `quiet`, two quiet jobs running and a quiet waiting job; `watch-observe`, the watchdog
-only watching at red; `watch-nobody`, every job marked do-not-stop at red. `chips` shows every
+only watching at red; `watch-nobody`, every job marked do-not-stop at red; `bar-byjob`, the memory
+bar split by job beside Docker's VM; `bar-shortfall`, the jobs reserving more than is free. `chips` shows every
 waiting reason's chip. `alert-stop`,
 `alert-cancel` and `alert-refused` show the stop confirmation (with a command line holding hidden
 characters), the cancel confirmation and the refusal over the queue, and `alert-start` the start

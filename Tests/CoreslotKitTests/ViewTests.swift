@@ -55,6 +55,8 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
 }
 
 @Suite struct MemoryBarTests {
+    private static func sum(_ s: some Sequence<MemoryBar.Segment>) -> Int64 { s.reduce(0) { $0 + $1.mib } }
+
     // Mutation: leave the reserve out of the segments; no bar adds up to the machine, red.
     @Test(arguments: Fixture.statusNames.filter { $0 != "status-0.7.0.json" })
     func aBarAddsUpToTheMachine(_ name: String) throws {
@@ -65,12 +67,61 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         }
         let bar = try #require(MemoryBar(doc))
         let m = try #require(doc.mem)
-        #expect(bar.segments.reduce(0) { $0 + $1.mib } == m.machineMiB)
+        #expect(Self.sum(bar.segments) == m.machineMiB && Self.sum(bar.byJob) == m.machineMiB)
         #expect(bar.segments.last == MemoryBar.Segment(kind: .reserve, mib: m.reserveMiB!))
         #expect(bar.segments.first { $0.kind == .room }?.mib == m.roomMiB)
         #expect(bar.shortfallMiB == nil)
         let held = doc.holds.reduce(0) { $0 + $1.footprintMiB }
-        #expect(bar.segments.first { $0.kind == .outside }?.mib == m.machineMiB! - m.headroomMiB! - held)
+        #expect(bar.segments.first == MemoryBar.Segment(kind: .outside, mib: m.machineMiB! - m.headroomMiB! - held))
+    }
+
+    // The busy fixture: outside 23 778 MiB, footprints 3174 + 1200 + 5000, reserved 3118.
+    // Mutation: leave Docker uncut (`max(0, $0)`); 40 000 MiB of it runs past the machine and
+    // outside goes below 0, red.
+    // Mutation: leave Docker inside outside (outside `left`); the bar runs past the machine, red.
+    @Test(arguments: [nil, 5632, 40000] as [Int64?])
+    func theBusyBarWithAndWithoutDockerAddsUpToTheMachine(_ docker: Int64?) throws {
+        let doc = try document("status-v2-busy.json")
+        let bar = try #require(MemoryBar(doc, dockerMiB: docker))
+        #expect(Self.sum(bar.segments) == 49152 && Self.sum(bar.byJob) == 49152)
+        #expect(bar.segments.allSatisfy { $0.mib >= 0 })
+        let shown = docker.map { min($0, 23778) }
+        #expect(bar.segments == [.init(kind: .outside, mib: 23778 - (shown ?? 0))] + (shown.map { [.init(kind: .docker, mib: $0)] } ?? [])
+            + [.init(kind: .used, mib: 9374), .init(kind: .reserved, mib: 3118), .init(kind: .room, mib: 4690), .init(kind: .reserve, mib: 8192)])
+    }
+
+    // Mutation: interleave each hold's use and reserve (solid, hatch, solid, hatch); the in-use
+    // boundary splits, red.
+    @Test func theByJobSplitKeepsOneInUseBoundary() throws {
+        let bar = try #require(MemoryBar(try document("status-v2-busy.json"), dockerMiB: 5632))
+        #expect(bar.byJob.map(\.kind) == [.outside, .docker, .holdUsed(0), .holdUsed(1), .holdUsed(2),
+                                          .holdReserved(0), .holdReserved(1), .holdReserved(2), .room, .reserve])
+        #expect(bar.byJob.map(\.mib) == [18146, 5632, 3174, 1200, 5000, 1126, 848, 1144, 4690, 8192])
+        // In use ends where coreslot's use ends, in both bars.
+        let inUse = { (s: [MemoryBar.Segment]) in s.prefix { if case .holdReserved = $0.kind { false } else { $0.kind != .reserved } } }
+        #expect(Self.sum(inUse(bar.byJob)) == 49152 - 16000 && Self.sum(inUse(bar.segments)) == 49152 - 16000)
+    }
+
+    // Free memory 1808 MiB beside the reserve, against 3118 reserved: 1310 short.
+    // Mutation: cut from the left (the first hold's part first); [0, 664, 1144], red.
+    // Mutation: leave the parts uncut; the bar runs past the machine, red.
+    @Test func aShortfallCutsTheHatchesFromTheRight() throws {
+        let doc = try document("status-v2-busy.json") { mem(&$0, "headroom_mib", 10000); mem(&$0, "room_mib", -1310) }
+        let bar = try #require(MemoryBar(doc))
+        #expect(Self.sum(bar.byJob) == 49152)
+        #expect(bar.byJob.filter { if case .holdReserved = $0.kind { true } else { false } }.map(\.mib) == [1126, 682, 0])
+        #expect(bar.segments.first { $0.kind == .reserved }?.mib == 1808)
+        #expect(bar.shortfall == "Reserved 3.0 GiB, 1.3 GiB short")
+    }
+
+    // What the holds reserve may fall short of what the document says is reserved: the rest is
+    // drawn in coreslot's colour, so the split bar still adds up.
+    // Mutation: drop the remainder segment; the split bar falls short of the machine, red.
+    @Test func whatNoHoldAccountsForStaysReserved() throws {
+        let doc = try document("status-v2-busy.json") { mem(&$0, "room_mib", 3690) }
+        let bar = try #require(MemoryBar(doc))
+        #expect(Self.sum(bar.byJob) == 49152)
+        #expect(bar.byJob.first { $0.kind == .reserved }?.mib == 1000)
     }
 
     // Mutation: leave the footprints uncut; the outside segment goes negative, red.
@@ -82,18 +133,18 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         }
         let bar = try #require(MemoryBar(doc))
         let m = try #require(doc.mem)
-        #expect(bar.segments.reduce(0) { $0 + $1.mib } == m.machineMiB)
+        #expect(Self.sum(bar.segments) == m.machineMiB)
         #expect(bar.segments.first { $0.kind == .outside }?.mib == 0)
-        #expect(bar.segments.map(\.mib).prefix(2) == [10000, m.machineMiB! - m.headroomMiB! - 10000])
+        #expect(bar.byJob.map(\.mib).dropFirst().prefix(2) == [10000, m.machineMiB! - m.headroomMiB! - 10000])
     }
 
-    // Mutation: give the drawn set-aside width instead (`setAsideMiB = setAside`); 0, red.
-    @Test func theSetAsideFigureIsUnclipped() throws {
+    // Mutation: give the drawn reserved width instead (`reservedMiB = reserved`); 0, red.
+    @Test func theReservedFigureIsUnclipped() throws {
         let doc = try document("status-queue.json") {
             mem(&$0, "headroom_mib", 500); mem(&$0, "reserve_mib", 1024); mem(&$0, "room_mib", -2524)
         }
         let bar = try #require(MemoryBar(doc))
-        #expect(bar.setAsideMiB == 2000 && bar.shortfallMiB == 2524)
+        #expect(bar.reservedMiB == 2000 && bar.shortfallMiB == 2524)
     }
 
     @Test func noBarWithoutMem() throws {
@@ -112,10 +163,52 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         let doc = try document("status-queue.json") { mem(&$0, "room_mib", -3000) }
         let bar = try #require(MemoryBar(doc))
         let m = try #require(doc.mem)
-        #expect(bar.segments.reduce(0) { $0 + $1.mib } == m.machineMiB)
+        #expect(Self.sum(bar.segments) == m.machineMiB)
         #expect(bar.shortfallMiB == 3000)
         #expect(bar.segments.first { $0.kind == .room }?.mib == 0)
-        #expect(bar.segments.first { $0.kind == .setAside }?.mib == m.headroomMiB! - m.reserveMiB!)
+        #expect(bar.segments.first { $0.kind == .reserved }?.mib == m.headroomMiB! - m.reserveMiB!)
+    }
+
+    // Mutation: name coreslot's use without its reserve; red.
+    @Test func theLegend() throws {
+        let doc = try document("status-v2-busy.json")
+        #expect(try #require(MemoryBar(doc, dockerMiB: 5632)).legend.map(\.text) == [
+            "outside 17.7 GiB", "Docker 5.5 GiB", "coreslot 9.2 GiB used + 3.0 GiB reserved", "free for new commands 4.6 GiB", "reserve 8.0 GiB",
+        ])
+        let idle = try #require(MemoryBar(try document("status-idle.json")))
+        #expect(!idle.legend.contains { $0.kind == .coreslot || $0.kind == .docker })
+    }
+
+    // Mutation: drop the container note, or say "reserved more" at 0; red.
+    @Test func theListUnderTheSplitBar() throws {
+        #expect(MemoryBar.jobRows(try document("status-v2-busy.json").holds).map(\.text) == [
+            "3.1 GiB used · 1.1 GiB reserved more", "1.2 GiB used · 0.8 GiB reserved more", "4.9 GiB used · 1.1 GiB reserved more",
+        ])
+        let rows = MemoryBar.jobRows(try document("status-v2-docker.json") { raw in
+            var holds = raw["holds"] as! [[String: Any]]
+            holds[1]["need_mib"] = 900
+            raw["holds"] = holds
+        }.holds)
+        #expect(rows.map(\.note) == ["container: its memory is in Docker", nil])
+        #expect(rows.map(\.text) == ["0.3 GiB used · 1.7 GiB reserved more", "0.9 GiB used"])
+    }
+
+    // Mutation: take the footprint whatever the state, or when the VM is not identified; red.
+    @Test func dockerIsDrawnOnlyFromAnOkReadingThatFoundTheVM() throws {
+        let ok = interpretDocker(RunResult(exitCode: 0, stdout: try Fixture.data("docker-ok.json")))
+        #expect(MemoryBar.docker(ok) == 16494)
+        let lost = interpretDocker(RunResult(exitCode: 0, stdout: try Fixture.data("docker-ok.json") { raw in
+            var d = raw["docker"] as! [String: Any]
+            d["vm"] = ["mem_mib": 16009, "identified": false, "footprint_mib": 16494]
+            raw["docker"] = d
+        }))
+        #expect(MemoryBar.docker(lost) == nil)
+        let other = interpretDocker(RunResult(exitCode: 0, stdout: try Fixture.data("docker-ok.json") { raw in
+            var d = raw["docker"] as! [String: Any]
+            d["state"] = "no_reading"
+            raw["docker"] = d
+        }))
+        #expect(MemoryBar.docker(other) == nil && MemoryBar.docker(nil) == nil)
     }
 }
 

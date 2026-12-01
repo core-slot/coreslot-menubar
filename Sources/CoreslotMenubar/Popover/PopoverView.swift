@@ -4,6 +4,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// Shows every row's hover actions at once, for looking at the popover without a pointer.
     @Entry var revealsRowActions = false
+    /// Opens the bar split by job, the first job's row as if under the pointer.
+    @Entry var opensByJob = false
 }
 
 /// The popover: header, memory, running, waiting, the last 30 minutes, footer.

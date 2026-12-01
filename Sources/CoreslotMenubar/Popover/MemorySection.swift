@@ -2,6 +2,12 @@ import SwiftUI
 
 struct MemorySection: View {
     let model: MemoryModel
+    /// coreslot's block split by job, with its list under the bar; closed by a second click, by
+    /// Escape, or with the popover, and not remembered.
+    @State private var byJob = false
+    /// The job whose row the pointer is on: its two parts are outlined on the bar.
+    @State private var hovered: Int?
+    @Environment(\.opensByJob) private var opensByJob
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -17,12 +23,28 @@ struct MemorySection: View {
             // A line of its own: with the memory it is taken from, it does not fit beside the figure.
             if let free = model.free { Text(free).font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true) }
             if !model.segments.isEmpty {
-                MemoryBarView(segments: model.segments).frame(height: 10)
+                let segments = byJob ? model.byJob : model.segments
+                MemoryBarView(segments: segments, hovered: byJob ? hovered : nil)
+                    .frame(height: 10)
+                    .overlay {
+                        GeometryReader { g in
+                            Color.clear.contentShape(Rectangle()).onTapGesture { p in
+                                if Self.isCoreslot(at: p.x / max(1, g.size.width), segments) { byJob.toggle() }
+                            }
+                        }
+                    }
                 FlowLayout {
                     ForEach(model.legend) { item in
-                        HStack(spacing: 4) {
+                        let swatch = HStack(spacing: 4) {
                             Swatch(kind: item.kind).frame(width: 8, height: 8)
                             Text(item.text)
+                        }
+                        if item.kind == .used {
+                            Button { byJob.toggle() } label: { swatch }
+                                .buttonStyle(.plain)
+                                .accessibilityHint(byJob ? "Hides each job's part" : "Shows each job's part")
+                        } else {
+                            swatch
                         }
                     }
                 }
@@ -35,34 +57,87 @@ struct MemorySection: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
+            if byJob { JobList(jobs: model.jobs, hovered: $hovered) }
             if let largest = model.largest {
                 Text(largest).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .background {
+            if byJob {
+                Button("Close the list by job") { byJob = false }
+                    .keyboardShortcut(.cancelAction)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
+        }
+        .onAppear { if opensByJob { (byJob, hovered) = (true, 0) } }
+        .onDisappear { (byJob, hovered) = (false, nil) }
+    }
+
+    /// Whether the point at this fraction of the bar's width is in coreslot's block.
+    private static func isCoreslot(at x: Double, _ segments: [MemoryModel.Segment]) -> Bool {
+        var end = 0.0
+        for s in segments {
+            end += s.fraction
+            guard x < end else { continue }
+            switch s.kind {
+            case .used, .reserved, .hold, .holdReserved: return true
+            default: return false
+            }
+        }
+        return false
     }
 }
 
-/// The whole machine left to right; the promises inside the free part are drawn as such.
+/// The list under the split bar: one row per running job.
+private struct JobList: View {
+    let jobs: [MemoryModel.JobRow]
+    @Binding var hovered: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(jobs) { job in
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        RoundedRectangle(cornerRadius: 2).fill(Palette.label(job.color)).frame(width: 8, height: 8)
+                        Text(job.label).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Text(job.text).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    if let note = job.note { Text(note).font(.caption2).foregroundStyle(.secondary).padding(.leading, 14) }
+                }
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 ? job.index : (hovered == job.index ? nil : hovered) }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .font(.caption)
+    }
+}
+
+/// The whole machine left to right; what coreslot reserves beyond use is hatched.
 private struct MemoryBarView: View {
     let segments: [MemoryModel.Segment]
+    let hovered: Int?
 
     var body: some View {
         Sketch { context, size in
             var x: CGFloat = 0
+            var outlined: [CGRect] = []
             for s in segments {
                 let rect = CGRect(x: x, y: 0, width: size.width * s.fraction, height: size.height)
                 x += rect.width
-                switch s.kind {
-                case .reserve:
-                    Palette.hatch(&context, rect, .secondary)
-                case .setAside:
-                    context.fill(Path(rect), with: Palette.fill(s.kind))
-                    context.stroke(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: Palette.fill(s.kind).opacity(1), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                default:
+                if Palette.hatched(s.kind) {
+                    Palette.hatch(&context, rect, Palette.fill(s.kind))
+                } else {
                     context.fill(Path(rect), with: Palette.fill(s.kind))
                 }
+                if let hovered, s.hold == hovered, rect.width > 0 { outlined.append(rect) }
+            }
+            for rect in outlined {
+                context.stroke(Path(rect.insetBy(dx: 0.75, dy: 0.75)), with: .primary, lineWidth: 1.5)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 3))
@@ -76,13 +151,8 @@ private struct Swatch: View {
     var body: some View {
         Sketch { context, size in
             let rect = CGRect(origin: .zero, size: size)
-            if kind == .reserve {
-                Palette.hatch(&context, rect, .secondary)
-            } else if case .holds(let colors) = kind, colors.count > 1 {
-                let shown = colors.prefix(4), w = size.width / CGFloat(shown.count)
-                for (i, c) in shown.enumerated() {
-                    context.fill(Path(CGRect(x: CGFloat(i) * w, y: 0, width: w, height: size.height)), with: Palette.label(c))
-                }
+            if Palette.hatched(kind) {
+                Palette.hatch(&context, rect, Palette.fill(kind))
             } else {
                 context.fill(Path(rect), with: Palette.fill(kind))
             }
