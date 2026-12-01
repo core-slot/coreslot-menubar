@@ -9,8 +9,9 @@ import Foundation
 /// The confirmation stands against the person's own misclick: its anchor is the alert's wording,
 /// built from the instance the person picked. The exclusions (`OutsideList.Row.quits`: only a
 /// `.regular` app or Docker Desktop, never Finder, this app, or an app whose group holds a process
-/// of a live hold or ticket) are conveniences. Against quitting the wrong process, the anchor is
-/// the running-application instance and its `isTerminated`, read before each call.
+/// of a live hold or ticket) are conveniences; the job check is read again when the person
+/// answers. Against quitting the wrong process, the anchor is the running-application instance
+/// and its `isTerminated`, read before each call.
 package struct Quitting: Sendable {
     package enum Offer: Sendable, Equatable { case quit, quitting, forceQuit }
 

@@ -11,11 +11,29 @@ extension Store {
     /// every 5 s while it is open, never while it is closed.
     func scanOutside() {
         guard let doc = document else { return }
-        let apps = feed.apps()
-        let list = OutsideScan(table: feed.processTable, apps: { apps })
-            .scan(holds: doc.holds, tickets: doc.tickets, dockerVMPresent: MemoryBar.docker(dockerShown) != nil)
+        let list = scanned(doc)
         (outside, outsideUnread) = (list, list == nil)
         quitting.keep(Set(list?.rows.map(\.app.processIdentifier) ?? []))
+    }
+
+    private func scanned(_ doc: StatusDocument) -> OutsideList? {
+        let apps = feed.apps()
+        return OutsideScan(table: feed.processTable, apps: { apps })
+            .scan(holds: doc.holds, tickets: doc.tickets, dockerVMPresent: MemoryBar.docker(dockerShown) != nil)
+    }
+
+    /// The job check read again when the person answers, against the reading then: the list may
+    /// be 5 s old. An app no longer listed is left to `Quitting`'s `isTerminated`.
+    private func runsNoJob(_ row: OutsideList.Row) -> Bool {
+        let refused: String? = if let doc = document, let list = scanned(doc) {
+            list.rows.first { $0.app.processIdentifier == row.app.processIdentifier }?.runsJobs == true ? "\(row.name) now runs a coreslot job: it was not quit." : nil
+        } else {
+            "The process table could not be read: \(row.name) was not quit."
+        }
+        guard let refused else { return true }
+        failure = (refused, now.addingTimeInterval(10))
+        Log.actions.say("quit: \(refused)")
+        return false
     }
 
     /// Asks, then quits the app as the Dock does; `Quitting` reads `isTerminated` before the call.
@@ -23,7 +41,7 @@ extension Store {
         let containers = if case .section(let s)? = dockerShown { s.containers.count } else { 0 }
         let alert = OutsideList.quitAlert(row, holds: document?.holds ?? [], containers: containers, vmMiB: MemoryBar.docker(dockerShown))
         var q = quitting
-        let called = q.quit(row.app, alert: alert, now: now) { ask($0.title, $0.message, $0.confirm) }
+        let called = q.quit(row.app, alert: alert, now: now) { ask($0.title, $0.message, $0.confirm) && runsNoJob(row) }
         quitting = q
         Log.actions.say("quit: \(called ? "terminate() called" : "nothing called") for \(row.name), pid \(row.app.processIdentifier)")
         guard called else { return }

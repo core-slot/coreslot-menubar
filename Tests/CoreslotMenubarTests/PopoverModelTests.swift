@@ -46,7 +46,8 @@ final class FakeCoreslot: Sendable {
     var now: Date { clock.withLock { $0 } }
     func advance(_ s: TimeInterval) { clock.withLock { $0 += s } }
 
-    @MainActor func store() -> Store {
+    /// `table` and `apps`: made-up ones for the outside list; by default the feed's, which list nothing.
+    @MainActor func store(table: (any ProcessTable)? = nil, apps: @escaping @MainActor @Sendable () -> [any RunningApp] = { [] }) -> Store {
         let runner = Runner { [self] _, args, _, _ in
             switch args.first {
             case "version": return RunResult(exitCode: 0, stdout: Data("coreslot 0.14.0 (protocol formats: 2)".utf8))
@@ -60,7 +61,9 @@ final class FakeCoreslot: Sendable {
             }
         }
         // The fake never runs the file; it only has to exist.
-        let store = Store(feed: Feed(find: { _ in URL(filePath: "/bin/sh") }, runner: runner, stateDir: telemetry, clock: { self.now }))
+        var feed = Feed(find: { _ in URL(filePath: "/bin/sh") }, runner: runner, stateDir: telemetry, clock: { self.now })
+        if let table { (feed.processTable, feed.apps) = (table, apps) }
+        let store = Store(feed: feed)
         store.ask = { _, _, _ in Issue.record("nothing asks here"); return false }
         return store
     }

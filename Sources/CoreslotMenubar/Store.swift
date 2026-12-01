@@ -25,16 +25,21 @@ struct Feed: Sendable {
     var signal: @Sendable (pid_t, Int32) -> Int32 = { kill($0, $1) == 0 ? 0 : errno }
     /// The choices made in Settings are kept in the app's defaults; a fixture keeps none.
     var keepsChoices = false
-    /// What the outside list is built from: the process table, and the session's apps.
-    var processTable: any ProcessTable = DarwinProcessTable()
-    var apps: @MainActor @Sendable () -> [any RunningApp] = { NSWorkspace.shared.runningApplications }
+    /// What the outside list is built from: the process table, and the session's apps. Only
+    /// `live` reads the real ones; by default nothing is listed, so no test can reach them.
+    var processTable: any ProcessTable = NoProcesses()
+    var apps: @MainActor @Sendable () -> [any RunningApp] = { [] }
 
     static let live = Feed(
         find: { chosen in
             chosen.map { Locate.find(override: $0, directories: [], path: nil) }
                 ?? Locate.find(override: nil, directories: Locate.standardDirectories, path: ProcessInfo.processInfo.environment["PATH"])
         },
-        runner: .process, keepsChoices: true)
+        runner: .process, keepsChoices: true, processTable: DarwinProcessTable(), apps: { NSWorkspace.shared.runningApplications })
+}
+
+private struct NoProcesses: ProcessTable {
+    func list() -> [ProcessEntry]? { [] }
 }
 
 /// The one store the views lay out. `CoreslotKit` decides; this only keeps what it says.
