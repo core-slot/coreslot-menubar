@@ -189,6 +189,8 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         (.init(reason: "watch_spacing"), false, "Starting one at a time after memory pressure"),
         (.init(reason: "restart_stale"), false, "Restarting after a memory stop"),
         (.init(reason: "restart_margin"), false, "Restarting after a memory stop"),
+        (.init(reason: "quiet"), false, "Waits for a quiet window to end"),
+        (.init(reason: "idle_growing"), false, "Memory outside coreslot is growing; starts within 5 min"),
     ] as [(EventLine.Waiting, Bool, String)])
     func theReasons(_ w: EventLine.Waiting, _ realMemory: Bool, _ want: String) {
         #expect(Words.reason(w, needMiB: 1536, realMemory: realMemory, ageS: 5) == want)
@@ -204,9 +206,19 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
 
     // Mutation: drop the `restart_` row of `Words.reasons`; a restart's reason has no name, red. Mutation: give `behind_head` `room_short`'s tone, red.
     @Test func theReasonsHaveNamesForTheLegend() {
-        let codes = ["room_short", "behind_head", "behind_ticket", "section_busy", "watch_level", "watch_spacing", "restart_calm"]
+        let codes = ["room_short", "behind_head", "behind_ticket", "section_busy", "watch_level", "watch_spacing", "restart_calm", "quiet", "idle_growing"]
         #expect(Set(codes.compactMap(Words.reasonName)).count == codes.count && Set(Words.reasons.map(\.tone)).count == codes.count)
         #expect(Words.reasonName("restart_margin") == Words.reasonName("restart_calm") && Words.reasonName("new_code") == nil)
+    }
+
+    // Each reason's tone, as its chip and its band on the timeline share it. Mutation: map `quiet` to
+    // `.gray`; red. Mutation: give `idle_growing` `.orange`; red. The reasons the app does not show
+    // (the yield, Docker's VM wait) have no row: an older coreslot's code reads as unknown.
+    @Test func eachReasonsTone() {
+        let tones = Dictionary(uniqueKeysWithValues: Words.reasons.map { ($0.key, $0.tone) })
+        #expect(tones == ["room_short": .orange, "behind_head": .blue, "behind_ticket": .teal, "section_busy": .gray, "watch_level": .red,
+                          "watch_spacing": .pink, "restart_": .purple, "quiet": .mint, "idle_growing": .brown])
+        for cut in ["yielding", "vm_room_short", "docker_no_reading"] { #expect(Words.reasonName(cut) == nil, "\(cut)") }
     }
 
     // Mutation: test `processChecked` before `container`; a container hold that was not checked, red.

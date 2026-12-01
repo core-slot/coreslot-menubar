@@ -9,6 +9,18 @@ package enum Formatting {
         return tenths % 10 == 0 ? "\(tenths / 10) GiB" : "\(tenths / 10).\(tenths % 10) GiB"
     }
 
+    /// GiB to one decimal, or to two on a quarter one decimal cannot show: "8.0 GiB", "3.25 GiB",
+    /// "7.8 GiB". The reserve's figures and field count in quarters of a GiB.
+    package static func gib(_ mib: Int64) -> String { gibNumber(mib) + " GiB" }
+
+    /// `gib` without its unit.
+    package static func gibNumber(_ mib: Int64) -> String {
+        let m = max(0, mib)
+        if m % 256 == 0, (m / 256) % 2 == 1 { return "\(m / 1024).\(m % 1024 == 256 ? "25" : "75")" }
+        let tenths = (m * 10 + 512) / 1024
+        return "\(tenths / 10).\(tenths % 10)"
+    }
+
     /// "59 s" below a minute, then to the nearest minute: "5 min", "2 h 5 min". Any number of
     /// seconds is taken: a NaN or a negative is 0, and the most is `1 << 40`.
     package static func duration(_ seconds: Double) -> String {
