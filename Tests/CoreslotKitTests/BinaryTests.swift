@@ -155,12 +155,13 @@ func temporaryDirectory() throws -> URL {
 
     // Mutation: drop the 16 MiB bound; red.
     // Mutation: dup2 the stdout pipe onto stderr too; stdout starts with "err", red.
-    @Test func stdoutIsBoundedAndStderrIsNotRead() async {
+    @Test func stdoutIsBoundedAndStderrIsKeptApart() async {
         let script = "echo err >&2; /usr/bin/head -c 20000000 /dev/zero; exit 3"
         let r = await Runner.process.run(URL(filePath: "/bin/sh"), ["-c", script], environment: nil, timeout: .seconds(20))
         #expect(!r.timedOut)
         #expect(r.exitCode == 3)
         #expect(r.stdout.count == 16 << 20 && r.stdout.first == 0)
+        #expect(r.stderr == Data("err\n".utf8))
     }
 
     // Mutation: ignore `environment` (pass the app's own alone); red.

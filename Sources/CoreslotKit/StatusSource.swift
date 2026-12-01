@@ -20,12 +20,17 @@ package enum StatusReading: Sendable, Equatable {
 /// What one run of `coreslot status --json` says. A stdout that decodes is a document whatever
 /// the exit code: `status` prints its document and then exits 3 when runs fail open.
 package func interpret(_ r: RunResult, binary: CoreslotBinary) -> StatusReading {
+    interpret(r, tooOld: !binary.version.isDevelopment && binary.version < .minimum)
+}
+
+/// As above, for a `coreslot` whose version was read (`tooOld`) or, on another host, not.
+func interpret(_ r: RunResult, tooOld: Bool) -> StatusReading {
     if r.timedOut { return .problem(.timedOut) }
     guard let code = r.exitCode else { return .problem(.notFound) }
     guard r.stdout.contains(where: { !$0.isWhitespace }) else {
         return .problem(code == 3 ? .stateUnreadable : .failed(exitCode: code))
     }
-    let old: [Notice] = !binary.version.isDevelopment && binary.version < .minimum ? [.tooOld] : []
+    let old: [Notice] = tooOld ? [.tooOld] : []
     do {
         let doc = try StatusDocument.decode(r.stdout)
         return .document(doc, old + notices(doc))
