@@ -135,7 +135,7 @@ private struct JobList: View {
 }
 
 /// The whole machine left to right; what coreslot reserves beyond use is hatched.
-private struct MemoryBarView: View {
+struct MemoryBarView: View {
     let segments: [MemoryModel.Segment]
     let hovered: Int?
 

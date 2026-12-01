@@ -12,7 +12,8 @@ let package = Package(
         .executableTarget(name: "CoreslotMenubar", dependencies: ["CoreslotKit"]),
         .testTarget(
             name: "CoreslotKitTests", dependencies: ["CoreslotKit"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "CoreslotMenubarTests", dependencies: ["CoreslotMenubar", "CoreslotKit"]),
+        .testTarget(
+            name: "CoreslotMenubarTests", dependencies: ["CoreslotMenubar", "CoreslotKit"], resources: [.copy("Fixtures")]),
     ],
     swiftLanguageModes: [.v6]
 )

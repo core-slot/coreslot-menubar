@@ -32,14 +32,17 @@ package struct Runner: Sendable {
 
     /// A child process with stdin on /dev/null; past `timeout` it gets `SIGTERM`, then `SIGKILL` a
     /// second later, and is always reaped. Its stdout and stderr are read until a second past
-    /// `timeout` at most, whatever the child did: a descendant that keeps a pipe open does not
-    /// extend the run.
+    /// `timeout` at most, and once it has exited for `exitGrace` more at most: what it wrote is in
+    /// the pipes by then, so a descendant that keeps one open (an `ssh` connection master, say)
+    /// neither extends the run nor holds its result.
     package static let process = Runner { await spawn($0, $1, $2, $3, spawned: { _ in }) }
 
     /// Stdout keeps at most this much; the rest is read and dropped.
     static let outputLimit = 16 << 20
     /// Stderr keeps at most this much, for its first lines; the rest is read and dropped.
     static let errorLimit = 4 << 10
+    /// How long the pipes are still read after the child has exited.
+    static let exitGrace: Duration = .milliseconds(250)
 
     static func spawn(
         _ exe: URL, _ args: [String], _ environment: [String: String]?, _ timeout: Duration,
@@ -73,8 +76,8 @@ package struct Runner: Sendable {
         }
         return await withCheckedContinuation { (k: CheckedContinuation<RunResult, Never>) in
             let join = Join(child: child, continuation: k)
-            Thread.detachNewThread { join.stdout(drain(outRead, until: giveUp, limit: outputLimit)) }
-            Thread.detachNewThread { join.stderr(drain(errRead, until: giveUp, limit: errorLimit)) }
+            Thread.detachNewThread { join.stdout(drain(outRead, until: { child.readUntil(giveUp) }, limit: outputLimit)) }
+            Thread.detachNewThread { join.stderr(drain(errRead, until: { child.readUntil(giveUp) }, limit: errorLimit)) }
             Thread.detachNewThread { join.exit(child.reap()) }
         }
     }
@@ -111,13 +114,13 @@ package struct Runner: Sendable {
         return (pid, error)
     }
 
-    /// Reads `fd` to its end, or until `giveUp`, keeping its first `limit` bytes.
-    private static func drain(_ fd: Int32, until giveUp: ContinuousClock.Instant, limit: Int) -> Data {
+    /// Reads `fd` to its end, or until `giveUp()`, keeping its first `limit` bytes.
+    private static func drain(_ fd: Int32, until giveUp: () -> ContinuousClock.Instant, limit: Int) -> Data {
         defer { close(fd) }
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 64 << 10)
         var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-        while ContinuousClock.now < giveUp {
+        while ContinuousClock.now < giveUp() {
             let polled = poll(&ready, 1, 100)
             if polled == 0 || (polled < 0 && errno == EINTR) { continue } // nothing within 100 ms
             let n = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
@@ -134,7 +137,7 @@ package struct Runner: Sendable {
 /// The child and whether it has exited: no signal is sent once it has, so a reused pid is never hit.
 private final class Child: Sendable {
     let pid: pid_t
-    private let state = Mutex((exited: false, signalled: false))
+    private let state = Mutex((exited: false, signalled: false, at: ContinuousClock.Instant?.none))
 
     init(pid: pid_t) { self.pid = pid }
 
@@ -142,6 +145,11 @@ private final class Child: Sendable {
     var timedOut: Bool { state.withLock { $0.signalled } }
 
     /// Sends `sig`; false when the child had already exited.
+    /// `giveUp`, or `exitGrace` after the exit when that is sooner.
+    func readUntil(_ giveUp: ContinuousClock.Instant) -> ContinuousClock.Instant {
+        state.withLock { $0.at }.map { min(giveUp, $0 + Runner.exitGrace) } ?? giveUp
+    }
+
     @discardableResult func signal(_ sig: Int32) -> Bool {
         state.withLock {
             guard !$0.exited else { return false }
@@ -157,7 +165,7 @@ private final class Child: Sendable {
         var info = siginfo_t()
         var e: Int32 = 0
         repeat { e = waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == 0 ? 0 : errno } while e == EINTR
-        state.withLock { $0.exited = true }
+        state.withLock { ($0.exited, $0.at) = (true, .now) }
         while waitpid(pid, nil, 0) == -1 && errno == EINTR {}
         if e != 0 { return -e }
         return info.si_code == CLD_EXITED ? info.si_status : 128 + info.si_status

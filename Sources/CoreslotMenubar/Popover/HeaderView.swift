@@ -12,7 +12,7 @@ struct HeaderView: View {
                 Text("coreslot").font(.headline)
                 if let level = model.level {
                     HStack(spacing: 5) {
-                        Circle().fill(dot).frame(width: 7, height: 7)
+                        Circle().fill(Self.dot(model.tone)).frame(width: 7, height: 7)
                         Text(level).font(.callout)
                     }
                     .accessibilityElement(children: .combine)
@@ -52,8 +52,8 @@ struct HeaderView: View {
         .padding(.vertical, 10)
     }
 
-    private var dot: Color {
-        switch model.tone {
+    static func dot(_ tone: PopoverModel.Tone) -> Color {
+        switch tone {
         case .calm: .green
         case .tight: .yellow
         case .critical: .red

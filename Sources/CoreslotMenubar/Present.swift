@@ -37,6 +37,9 @@ enum Present {
         var byJob = false
         /// The outside list open.
         var outside = false
+        /// Machines in Settings: over `ssh`, test-host is unreachable, lab-host asks for a key,
+        /// any other answers with this variant's document.
+        var hosts: [String] = []
 
         /// The 0.7.0 document is the queue fixture with keys removed; its record is the queue's.
         var telemetry: String { fixture == "0.7.0" ? "queue" : fixture }
@@ -121,6 +124,7 @@ enum Present {
             s.drag = (t[2].id, 1, false)
         }),
         .init(name: "quiet", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = $0["label"] as? String != "check@web-app" } }),
+        .init(name: "machines", fixture: "v2-busy", hosts: ["build-host", "test-host", "lab-host"]),
         // Outside, Docker's VM, coreslot split by job with check's parts outlined, free, the reserve.
         .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
         // The outside list over a made-up process table, against lint's 3.2 GiB short; one app
@@ -214,6 +218,7 @@ enum Present {
                 }
                 let variant = variants.first { $0.name == name }!
                 let store = Store(feed: feed(variant, fixtures: fixtures, live: false))
+                store.hostNames = variant.hosts
                 store.setVisible(.popover, true)
                 await store.readOnce()
                 variant.seed?(store)
@@ -410,6 +415,11 @@ enum Present {
             case "status": return status
             case "report": return report
             case "version": return RunResult(exitCode: 0, stdout: Data("coreslot \(v.version.isDevelopment ? "0.0.0" : "\(v.version)") (protocol formats: 2)".utf8))
+            case "-o": // ssh: the host, then the remote string, last
+                let host = args.dropLast().last ?? ""
+                if host == "test-host" { return RunResult(exitCode: 255, stderr: Data("ssh: connect to host test-host port 22: Connection refused\n".utf8)) }
+                if host == "lab-host" { return RunResult(exitCode: 255, stderr: Data("lab-host: Permission denied (publickey,password).\n".utf8)) }
+                return args.last?.hasSuffix(" status --json") == true ? status : RunResult(exitCode: 0)
             default: return RunResult(exitCode: 64)
             }
         }

@@ -78,6 +78,23 @@ struct MemoryModel {
     var outsideMiB: Int64 = 0
     var next: (text: String, shortMiB: Int64)?
     var unread: String?
+
+    /// The bar's parts as fractions of the machine, each in its kind; a hold's in its label's colour.
+    static func segments(_ list: [MemoryBar.Segment], machineMiB machine: Int64, short: Bool, colors: [Int]) -> [Segment] {
+        list.enumerated().map { i, s in
+            let (kind, hold): (Kind, Int?) = switch s.kind {
+            case .outside: (.outside, nil)
+            case .docker: (.docker, nil)
+            case .used: (.used, nil)
+            case .reserved: (.reserved(short: short), nil)
+            case .holdUsed(let h): (.hold(color: colors[h]), h)
+            case .holdReserved(let h): (.holdReserved(color: colors[h]), h)
+            case .room: (.room, nil)
+            case .reserve: (.reserve, nil)
+            }
+            return Segment(id: i, kind: kind, fraction: Double(s.mib) / Double(max(1, machine)), hold: hold)
+        }
+    }
 }
 
 struct RunningRow: Identifiable {
@@ -172,11 +189,11 @@ extension Store {
         case .notices(let notices):
             return PopoverModel(level: nil, tone: .unknown, notices: notices.map { Words.notice($0).header }, body: .noticeOnly)
         case .document(let doc, let notices):
-            return PopoverModel(level: Words.level(doc), tone: tone(doc.watch.level), notices: notices.map { Words.notice($0).header }, body: .live(live(doc)))
+            return PopoverModel(level: Words.level(doc), tone: Self.tone(doc.watch.level), notices: notices.map { Words.notice($0).header }, body: .live(live(doc)))
         }
     }
 
-    private func tone(_ level: String) -> PopoverModel.Tone {
+    static func tone(_ level: String) -> PopoverModel.Tone {
         switch level {
         case "green": .calm
         case "yellow": .tight
@@ -227,21 +244,7 @@ extension Store {
         }
         let short = bar.shortfallMiB != nil
         let colors = doc.holds.map { color($0.label) }
-        let segments = { (list: [MemoryBar.Segment]) in
-            list.enumerated().map { i, s in
-                let (kind, hold): (MemoryModel.Kind, Int?) = switch s.kind {
-                case .outside: (.outside, nil)
-                case .docker: (.docker, nil)
-                case .used: (.used, nil)
-                case .reserved: (.reserved(short: short), nil)
-                case .holdUsed(let h): (.hold(color: colors[h]), h)
-                case .holdReserved(let h): (.holdReserved(color: colors[h]), h)
-                case .room: (.room, nil)
-                case .reserve: (.reserve, nil)
-                }
-                return MemoryModel.Segment(id: i, kind: kind, fraction: Double(s.mib) / Double(machine), hold: hold)
-            }
-        }
+        let segments = { MemoryModel.segments($0, machineMiB: machine, short: short, colors: colors) }
         (m.segments, m.byJob) = (segments(bar.segments), segments(bar.byJob))
         m.jobs = MemoryBar.jobRows(doc.holds).map { .init(index: $0.index, color: colors[$0.index], label: $0.label, text: $0.text, note: $0.note) }
         m.inUse = Formatting.size(bar.segments.prefix { $0.kind != .reserved }.reduce(0) { $0 + $1.mib })

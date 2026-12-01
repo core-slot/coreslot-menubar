@@ -29,6 +29,8 @@ struct Feed: Sendable {
     /// `live` reads the real ones; by default nothing is listed, so no test can reach them.
     var processTable: any ProcessTable = NoProcesses()
     var apps: @MainActor @Sendable () -> [any RunningApp] = { [] }
+    /// The `ssh` that reads and acts on other machines.
+    var ssh = URL(filePath: "/usr/bin/ssh")
 
     static let live = Feed(
         find: { chosen in
@@ -91,10 +93,20 @@ final class Store {
     @ObservationIgnored var outsideOpen = false
     /// The apps asked to quit: "Quitting…", then "Force Quit…".
     var quitting = Quitting()
+    /// Chosen in Settings: the `ssh` hosts shown under Machines, as typed; none by default.
+    var hostNames: [String] {
+        didSet {
+            defaults?.set(hostNames, forKey: Self.hostsKey)
+            hostReader.set(hosts: hostNames)
+        }
+    }
+    /// The machine whose detail the popover shows; nil for this Mac.
+    var shownHost: String?
     /// Asks before an action: a standard alert; a test answers instead.
     @ObservationIgnored var ask: @MainActor (_ title: String, _ message: String, _ confirm: String) -> Bool = Confirm.ask
 
     @ObservationIgnored let feed: Feed
+    let hostReader: HostReader
     @ObservationIgnored private let reader = RecordReader()
     @ObservationIgnored private var source: StatusSource?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -112,7 +124,7 @@ final class Store {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var transitions = LogTransitions()
 
-    private static let binaryKey = "coreslot", stateDirKey = "stateDirectory", countKey = "showWaitingCount"
+    private static let binaryKey = "coreslot", stateDirKey = "stateDirectory", countKey = "showWaitingCount", hostsKey = "machines"
 
     init(feed: Feed) {
         self.feed = feed
@@ -120,6 +132,9 @@ final class Store {
         chosenBinary = defaults?.url(forKey: Self.binaryKey)
         chosenStateDir = defaults?.url(forKey: Self.stateDirKey)
         showsWaitingCount = defaults?.bool(forKey: Self.countKey) ?? false
+        hostNames = defaults?.stringArray(forKey: Self.hostsKey) ?? []
+        hostReader = HostReader(feed: feed)
+        hostReader.set(hosts: hostNames)
     }
 
     private var defaults: UserDefaults? { feed.keepsChoices ? .standard : nil }
@@ -193,6 +208,7 @@ final class Store {
         let interval = StatusSource.interval(visible: !visible.isEmpty)
         if on { refreshReport() }
         if on, surface == .popover { checkHolds() }
+        if surface == .popover { hostReader.setOpen(on) }
         guard let source else { return }
         Task {
             await source.setInterval(interval)
@@ -308,6 +324,7 @@ final class Store {
         await take(await newSource().read())
         await reportTask?.value
         await dockerTask?.value
+        await hostReader.readAll()
     }
     #endif
 

@@ -50,6 +50,7 @@ struct PopoverView: View {
                 }
                 RecentStrip(model: live.strip)
                 Divider()
+                MachinesSection(store: store)
                 FooterView(totals: live.totals, openTimeline: openTimeline)
             }
         }
