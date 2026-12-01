@@ -157,10 +157,15 @@ enum Present {
         outside("outside-open", open: true),
         // Lint short while the five come to more than the outside part: they are scaled to fit.
         outside("outside-short", open: false, headroomMiB: 20000),
-        // Outside 39.4 GiB; two browsers mostly compressed or in swap, the compressor holding
-        // 48.6 GiB in 21.5 GiB of RAM, 20.1 GiB in swap.
+        // A 48 GiB Mac, the holds at three quarters, outside 27.4 GiB; two browsers mostly
+        // compressed or in swap, the compressor holding 35.2 GiB in 14 GiB of RAM, 15 GiB in swap.
         .init(name: "compressed", fixture: "v2-busy", change: {
-            edit(&$0, "mem") { $0.merge(["machine_mib": 65536, "headroom_mib": 15816, "room_mib": 4506, "free_mib": 4506]) { $1 } }
+            edit(&$0, "mem") { $0.merge(["headroom_mib": 14070, "room_mib": 3584, "free_mib": 3584, "reserved_mib": 9344]) { $1 } }
+            edit(&$0, "holds") { h in
+                let (footprint, need, asked) = [3174: (2400, 3200, 8192), 1200: (900, 1536, 1536), 5000: (3750, 4608, 4608)][h["footprint_mib"] as? Int ?? 0]!
+                h.merge(["footprint_mib": footprint, "need_mib": need, "asked_mib": asked]) { $1 }
+                if h["target_mib"] != nil { h["target_mib"] = 2304 }
+            }
         }, outside: true, compressed: true),
         // 1.3 GiB short: the reserved part cut to free memory beside the reserve, in the warning tint.
         .init(name: "bar-shortfall", fixture: "v2-busy", change: {
@@ -681,8 +686,8 @@ private struct FixtureProcesses: ProcessTable {
         }
         if compressed {
             return [
-                q(2100, 1, 21, 23040, "Example Browser", 4198), q(2900, 1, 29, 21504, "Other Browser", 8909), q(2200, 1, 22, 3600, "Code Studio", 3000),
-                q(2300, 1, 23, 1500, "Team Chat", 1100), q(2600, 1, 26, 300, "Finder", 250), q(2801, 1, 28, 2000, "node", 1500),
+                q(2100, 1, 21, 17000, "Example Browser", 3000), q(2900, 1, 29, 16000, "Other Browser", 6000), q(2200, 1, 22, 2700, "Code Studio", 2200),
+                q(2300, 1, 23, 1100, "Team Chat", 800), q(2600, 1, 26, 250, "Finder", 200), q(2801, 1, 28, 1500, "node", 1000),
             ]
         }
         let p = { (pid: Int32, ppid: Int32, coalition: UInt64?, mib: Int64, name: String) in q(pid, ppid, coalition, mib, name, nil) }
@@ -702,7 +707,7 @@ private struct FixtureProcesses: ProcessTable {
     }
 
     func memory() -> SystemMemory {
-        SystemMemory(compressor: .init(occupiedMiB: compressed ? 22016 : 0, storedMiB: compressed ? 49766 : 0), swapMiB: compressed ? 20582 : 0)
+        SystemMemory(compressor: .init(occupiedMiB: compressed ? 14336 : 0, storedMiB: compressed ? 36045 : 0), swapMiB: compressed ? 15360 : 0)
     }
 }
 

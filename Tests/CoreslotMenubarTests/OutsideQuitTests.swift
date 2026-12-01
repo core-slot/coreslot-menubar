@@ -73,6 +73,7 @@ private final class Reads: Sendable {
         let parts = live.memory.segments.filter { [.zone(docker: false, index: 0), .outside].contains($0.kind) }
         #expect(parts.map(\.kind) == [.zone(docker: false, index: 0), .outside] && parts[0].hover == "Code Editor: 0.6 GiB in RAM")
         #expect(abs(parts.map(\.fraction).reduce(0, +) - Double(live.memory.outsideMiB) / 49152) < 1e-12)
+        #expect(live.memory.ofMachine == "of 48 GiB RAM in use")
         store.setVisible(.popover, false)
         #expect(store.outsideLoop == nil && store.outside == nil)
     }
