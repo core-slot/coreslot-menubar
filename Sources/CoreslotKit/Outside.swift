@@ -125,7 +125,7 @@ package struct OutsideScan {
     }
 }
 
-/// The list under the bar's outside part, from one scan; the figures that depend on the reading
+/// The outside block's list, from one scan; the figures that depend on the reading
 /// (the remainder, the shortfall) are asked of it with the reading's numbers.
 package struct OutsideList {
     package struct Row {

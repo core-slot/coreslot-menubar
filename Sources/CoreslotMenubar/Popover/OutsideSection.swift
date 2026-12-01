@@ -61,8 +61,35 @@ extension Store {
     }
 }
 
-/// The list under the bar's outside part: apps largest first, against the next job's shortfall,
-/// with Quit behind a confirmation; the person's other processes; the rest. This Mac only.
+/// Outside coreslot, a block of its own above Docker's: one line, the bar's outside part; open,
+/// what it is made of. This Mac only.
+struct OutsideSection: View {
+    let model: MemoryModel
+    let store: Store
+    @Binding var disclosures: Disclosures
+    /// Lit for a moment when the main bar's outside part opens it.
+    var highlighted = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            DisclosureLine(disclosures: $disclosures, block: .outside) {
+                Text("Outside coreslot").font(.subheadline.weight(.semibold))
+                Text(Formatting.gib(model.outsideMiB)).font(.callout.weight(.semibold)).monospacedDigit()
+            }
+            if disclosures.outside.isOpen {
+                OutsideListView(store: store, outsideMiB: model.outsideMiB, next: model.next, dismiss: { dismiss() })
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Palette.fill(.outside).opacity(highlighted ? 0.15 : 0))
+    }
+}
+
+/// The outside block's list: apps largest first, against the next job's shortfall, with Quit
+/// behind a confirmation; the person's other processes; the rest.
 struct OutsideListView: View {
     let store: Store
     let outsideMiB: Int64
