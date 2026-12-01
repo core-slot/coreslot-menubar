@@ -39,6 +39,9 @@ struct MemoryModel {
         case outside, docker, used, reserved(short: Bool), room, reserve
         /// A hold's part of the split bar, in its label's colour: its use, and what it reserves beyond it.
         case hold(color: Int), holdReserved(color: Int)
+        /// A zone of the outside or the Docker part, by its place among that part's zones: what one
+        /// row of its block takes.
+        case zone(docker: Bool, index: Int)
     }
 
     struct Segment: Identifiable {
@@ -47,6 +50,8 @@ struct MemoryModel {
         let fraction: Double
         /// The hold's index in the running list, for the split bar's parts.
         var hold: Int?
+        /// A zone's name and size, under the pointer.
+        var hover: String?
     }
 
     struct LegendItem: Identifiable {
@@ -77,13 +82,18 @@ struct MemoryModel {
     /// The bar's outside part, and the next job's shortfall, for the outside list.
     var outsideMiB: Int64 = 0
     var next: (text: String, shortMiB: Int64)?
+    /// The bar's Docker part, for the Docker block's swatches; nil without one.
+    var dockerMiB: Int64?
     var unread: String?
     /// This Mac's bar: its outside part opens what outside is made of.
     var outsideList = true
 
     /// The bar's parts as fractions of the machine, each in its kind; a hold's in its label's colour.
-    static func segments(_ list: [MemoryBar.Segment], machineMiB machine: Int64, short: Bool, colors: [Int]) -> [Segment] {
-        list.enumerated().map { i, s in
+    /// With `outside`'s scan, the outside part in its zones (`OutsideList.zones`), and with `docker`
+    /// the Docker part in its containers' (`DockerModel.zones`), each followed by its plain rest.
+    static func segments(_ list: [MemoryBar.Segment], machineMiB machine: Int64, short: Bool, colors: [Int],
+                         outside: OutsideList? = nil, docker: DockerModel? = nil) -> [Segment] {
+        let parts = list.flatMap { s -> [(kind: Kind, mib: Int64, hold: Int?, hover: String?)] in
             let (kind, hold): (Kind, Int?) = switch s.kind {
             case .outside: (.outside, nil)
             case .docker: (.docker, nil)
@@ -94,7 +104,13 @@ struct MemoryModel {
             case .room: (.room, nil)
             case .reserve: (.reserve, nil)
             }
-            return Segment(id: i, kind: kind, fraction: Double(s.mib) / Double(max(1, machine)), hold: hold)
+            let zoned = kind == .outside ? outside?.zones(outsideMiB: s.mib) : kind == .docker ? docker?.zones(vmMiB: s.mib) : nil
+            guard let z = zoned else { return [(kind, s.mib, hold, nil)] }
+            return z.zones.enumerated().map { (.zone(docker: kind == .docker, index: $0), $1.mib, nil, "\($1.name): about \(Formatting.gib($1.mib))") }
+                + [(kind, z.restMiB, nil, nil)]
+        }
+        return parts.enumerated().map { i, p in
+            Segment(id: i, kind: p.kind, fraction: Double(p.mib) / Double(max(1, machine)), hold: p.hold, hover: p.hover)
         }
     }
 }
@@ -271,7 +287,8 @@ extension Store {
         }
         let short = bar.shortfallMiB != nil
         let colors = doc.holds.map { color($0.label) }
-        let segments = { MemoryModel.segments($0, machineMiB: machine, short: short, colors: colors) }
+        let (outside, docker) = remote == nil ? (self.outside, DockerModel(dockerShown)) : (nil, nil)
+        let segments = { MemoryModel.segments($0, machineMiB: machine, short: short, colors: colors, outside: outside, docker: docker) }
         (m.segments, m.byJob) = (segments(bar.segments), segments(bar.byJob))
         m.jobs = MemoryBar.jobRows(doc.holds).map { .init(index: $0.index, color: colors[$0.index], label: $0.label, text: $0.text, note: $0.note) }
         m.inUse = Formatting.size(bar.segments.prefix { $0.kind != .reserved }.reduce(0) { $0 + $1.mib })
@@ -288,6 +305,7 @@ extension Store {
         }
         m.shortfall = bar.shortfall
         (m.outsideMiB, m.next) = (bar.segments.first { $0.kind == .outside }?.mib ?? 0, OutsideList.next(doc))
+        m.dockerMiB = bar.segments.first { $0.kind == .docker }?.mib
         return m
     }
 

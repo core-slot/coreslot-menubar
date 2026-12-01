@@ -164,6 +164,21 @@ package struct OutsideList {
     /// "System and other users": outside less every row above, never below 0.
     package func remainder(outsideMiB: Int64) -> Int64 { max(0, outsideMiB - rows.reduce(0) { $0 + $1.mib } - yours.mib) }
 
+    /// The bar's outside part by what it is made of: the five largest rows, the person's other
+    /// processes among them (`pid` nil), largest first, then everything else. Nil when the five
+    /// come to more than `outsideMiB`: the scan and the reading are from different moments, and the
+    /// part stays plain rather than drawn to a wrong scale.
+    package func zones(outsideMiB: Int64) -> (zones: [Zone], restMiB: Int64)? {
+        Zone.five(rows.map { Zone(name: $0.name, mib: $0.mib, pid: $0.app.processIdentifier) } + [Zone(name: yours.name, mib: yours.mib, pid: nil)],
+                  of: outsideMiB)
+    }
+
+    /// The closed line's figure: "39.3 GiB", and under the next job's shortfall (`next`'s)
+    /// "39.3 GiB · 9.9 GiB short".
+    package static func figure(outsideMiB: Int64, shortMiB: Int64?) -> String {
+        Formatting.gib(outsideMiB) + (shortMiB.map { " · \(Formatting.gib($0)) short" } ?? "")
+    }
+
     /// A row's thin bar, whose full width is the shortfall.
     package func bar(_ row: Row, shortMiB: Int64) -> ShortBar {
         ShortBar(fill: min(1, Double(row.mib) / Double(max(1, shortMiB))), enoughAlone: row.mib >= shortMiB)

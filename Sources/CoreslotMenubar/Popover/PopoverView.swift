@@ -80,7 +80,7 @@ struct PopoverView: View {
         }
         let dockerModel = DockerModel(store.dockerShown)
         if !dockerModel.isEmpty {
-            DockerSection(model: dockerModel, disclosures: $disclosures, highlighted: lit == .docker)
+            DockerSection(model: dockerModel, vmMiB: live.memory.dockerMiB, disclosures: $disclosures, highlighted: lit == .docker)
             Divider()
         }
         RecentStrip(model: live.strip)

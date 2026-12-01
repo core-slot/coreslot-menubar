@@ -12,12 +12,13 @@ struct MemorySection: View {
     /// The job whose row the pointer is on: its two parts are outlined on the bar.
     @State private var hovered: Int?
     @Environment(\.opensByJob) private var opensByJob
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The block a bar part or legend item of this kind opens; outside's on this Mac only.
     private func block(_ kind: MemoryModel.Kind?) -> Disclosures.Block? {
         switch kind {
-        case .outside? where model.outsideList: .outside
-        case .docker?: .docker
+        case .outside? where model.outsideList, .zone(docker: false, _)? where model.outsideList: .outside
+        case .docker?, .zone(docker: true, _)?: .docker
         default: nil
         }
     }
@@ -37,11 +38,17 @@ struct MemorySection: View {
             if let free = model.free { Text(free).font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true) }
             if !model.segments.isEmpty {
                 let segments = byJob ? model.byJob : model.segments
-                MemoryBarView(segments: segments, hovered: byJob ? hovered : nil)
+                // A block opened or closed sharpens or mutes its zones in a short fade, at once under Reduce Motion.
+                MemoryBarView(segments: segments, hovered: byJob ? hovered : nil, sharp: disclosures.sharpens)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: disclosures)
                     .frame(height: 10)
                     .overlay {
+                        // A zone's name and size under the pointer, as the popover's other hovers.
                         GeometryReader { g in
-                            Color.clear.contentShape(Rectangle()).onTapGesture { p in
+                            HStack(spacing: 0) {
+                                ForEach(segments) { Color.clear.frame(width: g.size.width * $0.fraction).contentShape(Rectangle()).help($0.hover ?? "") }
+                            }
+                            .contentShape(Rectangle()).onTapGesture { p in
                                 let kind = Self.kind(at: p.x / max(1, g.size.width), segments)
                                 switch kind {
                                 case .used?, .reserved?, .hold?, .holdReserved?: byJob.toggle()
@@ -135,6 +142,8 @@ private struct JobList: View {
 struct MemoryBarView: View {
     let segments: [MemoryModel.Segment]
     let hovered: Int?
+    /// Whether a zone of this kind is drawn sharp: its block is open.
+    var sharp: (MemoryModel.Kind) -> Bool = { _ in false }
 
     var body: some View {
         Sketch { context, size in
@@ -143,7 +152,9 @@ struct MemoryBarView: View {
             for s in segments {
                 let rect = CGRect(x: x, y: 0, width: size.width * s.fraction, height: size.height)
                 x += rect.width
-                if Palette.hatched(s.kind) {
+                if case .zone(let docker, let i) = s.kind {
+                    Palette.zone(&context, rect, docker: docker, index: i, sharp: sharp(s.kind))
+                } else if Palette.hatched(s.kind) {
                     Palette.hatch(&context, rect, Palette.fill(s.kind))
                 } else {
                     context.fill(Path(rect), with: Palette.fill(s.kind))

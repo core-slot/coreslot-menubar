@@ -35,6 +35,12 @@ struct Disclosures: Equatable {
         (self[block].isOpen ? "Hides " : "Shows ") + (block == .outside ? "what outside coreslot is made of" : "the Docker block")
     }
 
+    /// A zone of the bar is drawn sharp while its own block is open, muted otherwise.
+    func sharpens(_ kind: MemoryModel.Kind) -> Bool {
+        guard case .zone(let docker, _) = kind else { return false }
+        return self[docker ? .docker : .outside].isOpen
+    }
+
     private mutating func toggle(_ block: Block) {
         if block == .outside { outside.toggle() } else { docker.toggle() }
     }

@@ -49,4 +49,20 @@ private struct Table: ProcessTable {
         store.askToQuit(row)
         #expect(app.terminated == 1)
     }
+
+    // Mutation: scan only while the list is open (no `scanWhileOpen` in `setVisible`); no zone, red.
+    // Mutation: keep the loop once the popover closes; red.
+    @Test func theOpenPopoverScansAndTheBarShowsZones() async throws {
+        let (fake, app, me) = (FakeCoreslot(), App(), getuid())
+        let store = fake.store(table: Table(entries: [ProcessEntry(pid: 500, ppid: 1, uid: me, name: "Code Editor", coalition: 5, footprint: 610 << 20)]), apps: { [app] })
+        await store.readOnce()
+        store.setVisible(.popover, true)
+        for _ in 0..<100 where store.outside == nil { await Task.yield() }
+        guard case .live(let live) = store.popover.body else { Issue.record("no live body"); return }
+        let parts = live.memory.segments.filter { [.zone(docker: false, index: 0), .outside].contains($0.kind) }
+        #expect(parts.map(\.kind) == [.zone(docker: false, index: 0), .outside] && parts[0].hover == "Code Editor: about 0.6 GiB")
+        #expect(abs(parts.map(\.fraction).reduce(0, +) - Double(live.memory.outsideMiB) / 49152) < 1e-12)
+        store.setVisible(.popover, false)
+        #expect(store.outsideLoop == nil)
+    }
 }

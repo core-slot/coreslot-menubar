@@ -147,6 +147,41 @@ private let dockerProcesses = [
         #expect(list.bar(list.rows[1], shortMiB: 12000) == .init(fill: 0.5, enoughAlone: false))
         #expect(list.bar(list.rows[1], shortMiB: 6000) == .init(fill: 1, enoughAlone: true))
     }
+
+    // Mutation: drop the shortfall from the closed line; red.
+    @Test func theClosedLineSaysHowShort() throws {
+        let nine = OutsideList.next(try short(12186, room: 2048))?.shortMiB
+        #expect(OutsideList.figure(outsideMiB: 40243, shortMiB: nine) == "39.3 GiB · 9.9 GiB short")
+        #expect(OutsideList.figure(outsideMiB: 40243, shortMiB: OutsideList.next(try short(2048, room: 2048))?.shortMiB) == "39.3 GiB")
+    }
+}
+
+@Suite struct OutsideZoneTests {
+    /// Five apps and the person's other processes (700); Music, the sixth, is in the rest.
+    private func list() throws -> OutsideList {
+        try scan([p(100, 1, 7, 3000), p(200, 1, 8, 1100), p(300, 1, 9, 500), p(400, 1, 10, 300), p(500, 1, 11, 200), p(900, 1, 12, 700, "node")],
+                 [App(100, "Browser"), App(200, "Code Editor"), App(300, "Chat"), App(400, "Notes"), App(500, "Music")])
+    }
+
+    // Mutation: zones in the scan's order, the person's other processes last; red.
+    // Mutation: the rest as `remainder(outsideMiB:)`, without the rows past five; the sum misses, red.
+    @Test func theFiveLargestFirstAndTheRestAddUpToThePart() throws {
+        let z = try #require(try list().zones(outsideMiB: 7000))
+        #expect(z.zones.map(\.name) == ["Browser", "Code Editor", "Your other processes", "Chat", "Notes"])
+        #expect(z.zones.map(\.mib) == [3000, 1100, 700, 500, 300] && z.zones.map(\.pid) == [100, 200, nil, 300, 400])
+        #expect(z.zones.reduce(0) { $0 + $1.mib } + z.restMiB == 7000)
+    }
+
+    // Mutation: clamp the zones to the part instead of drawing none; red.
+    @Test func fiveAboveThePartGiveNoZones() throws {
+        #expect(try list().zones(outsideMiB: 5599) == nil)
+        #expect(try list().zones(outsideMiB: 5600)?.restMiB == 0)
+    }
+
+    // Mutation: keep zones of 0 MiB; an empty scan gives the person's other processes at 0, red.
+    @Test func anEmptyScanGivesNoZones() throws {
+        #expect(try scan([], []).zones(outsideMiB: 7000) == nil)
+    }
 }
 
 @Suite struct QuittingTests {
