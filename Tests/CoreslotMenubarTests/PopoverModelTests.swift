@@ -1,5 +1,5 @@
 import CoreslotKit
-import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 @testable import CoreslotMenubar
@@ -193,5 +193,27 @@ private struct Screen: ScreenFrames {
         let air = Screen(frame: CGRect(x: 0, y: 0, width: 1470, height: 956), visibleFrame: CGRect(x: 0, y: 0, width: 1470, height: 919))
         let large = Screen(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), visibleFrame: CGRect(x: 0, y: 76, width: 1728, height: 1004))
         #expect(PopoverModel.maxHeight(on: air) == 903 && PopoverModel.maxHeight(on: large) == 988)
+    }
+
+    // The menu bar extra's window is as tall as the popover's least height, `--present`'s as its
+    // ideal one: both are the content's, up to the cap. Mutation: the body a bare ScrollView under
+    // the popover's maximum height; its least height is the header and the footer alone, red.
+    @Test func asTallAsItsContentUpToTheScreen() async {
+        let fake = FakeCoreslot()
+        let store = fake.store()
+        await store.readOnce()
+        func heights(below visible: CGFloat) -> (least: CGFloat, ideal: CGFloat) {
+            let screen = Screen(frame: CGRect(x: 0, y: 0, width: 1470, height: visible + 37), visibleFrame: CGRect(x: 0, y: 0, width: 1470, height: visible))
+            let host = NSHostingController(rootView: PopoverView(store: store, openTimeline: {}, screen: screen))
+            host.sizingOptions = .preferredContentSize
+            let window = NSWindow(contentViewController: host)
+            window.contentView?.layoutSubtreeIfNeeded()
+            return (host.sizeThatFits(in: CGSize(width: 400, height: 0)).height, host.preferredContentSize.height)
+        }
+        let tall = heights(below: 2000), short = heights(below: 400)
+        #expect(tall.ideal > 400)
+        #expect(tall.least == tall.ideal)
+        #expect(short.least == 384)
+        #expect(short.ideal == 384)
     }
 }
