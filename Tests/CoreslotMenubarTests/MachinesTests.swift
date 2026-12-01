@@ -154,11 +154,13 @@ private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot
     }
 
     // A descendant that keeps stdout and stderr open, as a connection master does, must not hold
-    // the result until the deadline. Mutation: read to EOF after the exit (a 100 ms poll whatever
-    // `done` in `Runner.drain`); the result waits for the deadline, red.
+    // the result until the deadline. Mutation: read to EOF after the exit (`let done = false` in
+    // `Runner.drain`); the result waits for the deadline, red. A plain read first, untimed:
+    // macOS checks a new executable on its first run, which took most of the time measured here.
     @Test func aLingeringChildDoesNotHoldTheResult() async throws {
         let rig = try Rig()
         let store = rig.store()
+        await store.hostReader.readAll()
         rig.mode("linger")
         let start = ContinuousClock.now
         await store.hostReader.readAll()
