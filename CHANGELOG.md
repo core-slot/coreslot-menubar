@@ -4,7 +4,7 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.2.0 (2026-12-01)
 
 ### Added
 
@@ -16,17 +16,35 @@ All notable changes to this project are recorded here. The format follows
 - Running rows show used, peak and reserved memory, badges and the time since the job started;
   the reserve can be set from the row (`coreslot trim --to`). Waiting rows show their reason as a
   chip and can be reordered by drag, started now, marked quiet or do-not-stop.
-- The memory bar shows coreslot as one block, split by job on a click; outside coreslot opens what
-  it is made of, with Quit for apps behind a confirmation. The watchdog line has a switch.
-
-- A Docker section in the popover, below the lists: Docker Desktop's VM and the eight containers
-  using the most memory, from `coreslot status --json --docker`. The app asks at most once in
-  30 s and only while the popover or the timeline is open, and runs `coreslot` alone: it needs no
-  `docker` on its `PATH`. The section says why when no Docker Desktop VM on the Apple hypervisor
-  runs (Docker VMM, OrbStack and Colima are not read), when another engine runs, or when coreslot
-  could not read Docker. A reading older than a minute, one from before the popover was last
-  closed, is not drawn. The section is absent with Docker reading turned off and with a coreslot
-  that does not know `--docker`, which is not asked again until its file changes.
+- The memory bar shows coreslot as one block, split by job on a click. Its outside and Docker
+  parts are drawn in muted zones of what they are made of. Outside: the five largest apps or
+  process groups by memory in RAM, then the RAM the compressor occupies, then a plain rest.
+  Docker: the five largest containers, then the VM itself. The zones sharpen while their block is
+  open. A zone's name and size show under the pointer. Swap, which is on disk, is one line under
+  the legend while it is used. The watchdog line has a switch.
+- Outside coreslot, a block of its own, closed by default: one line with its size and, when the
+  next job does not fit, how short it is ("Outside coreslot 39.3 GiB · 9.9 GiB short"). Open, it
+  lists what outside is made of, against the next job's shortfall, with Quit for apps behind a
+  confirmation. Each app shows its size as Activity Monitor does, and what of it is in RAM and
+  what is compressed or in swap; what quitting would free is counted from what is in RAM, as "at
+  least". The list is read off the main thread while the popover is open, every 5 s, and never
+  while it is closed.
+- A Docker block, closed by default: one line with what Docker Desktop's VM takes of the Mac, or
+  Docker's state in words when there is no figure. Open, its bar shows what of that is
+  containers, what is the VM itself (Linux's file cache and memory not yet given back to the
+  Mac), and what the VM may still take; then the memory Docker estimates is free in it, and every
+  container, the largest first.
+  It is read from `coreslot status --json --docker` at most once in 30 s, only while the popover
+  or the timeline is open, and needs no `docker` on the app's `PATH`. It says why when no Docker
+  Desktop VM on the Apple hypervisor runs (Docker VMM, OrbStack and Colima are not read), when
+  another engine runs, or when coreslot could not read Docker. A reading older than a minute is
+  not drawn. The block is absent with Docker reading turned off and with a coreslot that does not
+  know `--docker`, which is not asked again until its file changes.
+- The outside and Docker blocks open and close from their line, from their part of the bar and
+  from their legend item, all the same state, and slide open and closed (at once under Reduce
+  Motion). Opened from the bar, a block scrolls into view. Both close with the popover.
+- The popover is no taller than its screen: past that, everything between the header and the
+  footer scrolls, and long lists scroll inside themselves.
 
 ### Changed
 
