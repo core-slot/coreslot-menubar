@@ -178,6 +178,8 @@ package struct StatusDocument: Decodable, Sendable, Equatable {
         package let name: String?
         package let id: String
         package let label: String
+        /// The requester's pid, its `coreslot run`; nil from a coreslot that does not give it.
+        package let pid: Int64?
         package let needMiB: Int64
         package let createdNS: Int64
         package let waitedS: Double
@@ -189,7 +191,7 @@ package struct StatusDocument: Decodable, Sendable, Equatable {
 
         enum CodingKeys: String, CodingKey {
             case quiet, noStop = "no_stop"
-            case name, id, label
+            case name, id, label, pid
             case needMiB = "need_mib"
             case createdNS = "created_ns"
             case waitedS = "waited_s"
@@ -200,6 +202,7 @@ package struct StatusDocument: Decodable, Sendable, Equatable {
         package init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             (name, id, label) = (try c.decodeIfPresent(String.self, forKey: .name), try c.decode(String.self, forKey: .id), try c.decode(String.self, forKey: .label))
+            pid = try c.decodeIfPresent(Int64.self, forKey: .pid)
             (needMiB, createdNS) = (try c.decode(.needMiB, in: Clamp.amount), try c.decode(.createdNS, in: Clamp.time))
             (waitedS, position) = (try c.decodeSeconds(.waitedS), try c.decode(Int64.self, forKey: .position))
             (state, expectedWaitS) = (try c.decode(String.self, forKey: .state), try c.decodeIfPresent(.expectedWaitS, in: Clamp.amount))
