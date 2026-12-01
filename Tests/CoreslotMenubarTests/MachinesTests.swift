@@ -78,9 +78,9 @@ final class Rig: Sendable {
 private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot"#
 
 @MainActor @Suite struct HostReaderTests {
-    // Spec's options, then `--`, then the host and the remote string. Mutation: drop
+    // The `ssh` options, then `--`, then the host and the remote string. Mutation: drop
     // `BatchMode=yes` from `sshOptions`; the logged arguments differ and the fake refuses, red.
-    @Test func theReadsArgumentsAreExactlyTheSpecsAndTheDocumentIsKept() async throws {
+    @Test func theReadsArgumentsAreExactAndTheDocumentIsKept() async throws {
         let rig = try Rig()
         let store = rig.store()
         await store.hostReader.readAll()
