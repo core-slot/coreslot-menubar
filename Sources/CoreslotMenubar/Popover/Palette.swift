@@ -15,11 +15,12 @@ enum Palette {
     static func label(_ index: Int) -> Color { colors[index % colors.count] }
 
     /// A zone: its family's tone, outside's grey or Docker's slate, under white or black by its
-    /// step. `sharp`, while its own block is open, a step is 0.08; closed, 0.02, so the part reads
-    /// as one.
+    /// step. `sharp`, while its own block is open, a step is 0.08, and Docker's 0.15: its slate is
+    /// darker and its zones narrow, so neighbours differ by 0.2 to 0.3 in lightness, still a grey
+    /// beside the jobs' colours; closed, 0.02, so the part reads as one.
     static func zone(_ sketch: inout Sketcher, _ rect: CGRect, docker: Bool, index: Int, sharp: Bool) {
         sketch.fill(Path(rect), with: docker ? self.docker : outside)
-        let step = steps[index % steps.count] * (sharp ? 0.08 : 0.02)
+        let step = steps[index % steps.count] * (sharp ? (docker ? 0.15 : 0.08) : 0.02)
         sketch.fill(Path(rect), with: (step > 0 ? Color.white : .black).opacity(abs(step)))
     }
 

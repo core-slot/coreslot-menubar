@@ -25,19 +25,16 @@ struct DockerSection: View {
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).accessibilityLabel("with warnings")
                 }
             }
-            if disclosures.docker.isOpen { content }
+            if disclosures.docker.isOpen { VStack(alignment: .leading, spacing: 4) { content }.transition(.disclosure) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(Palette.docker.opacity(highlighted ? 0.15 : 0))
     }
 
     @ViewBuilder private var content: some View {
-        if let split = model.split {
-            Text(split).font(.callout).foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-        }
-        if let grow = model.grow { Text(grow).font(.callout).foregroundStyle(.secondary).monospacedDigit() }
         if !model.bar.isEmpty {
             let total = Double(max(1, model.bar.reduce(0) { $0 + $1.mib }))
             Sketch { context, size in
@@ -62,24 +59,31 @@ struct DockerSection: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .monospacedDigit()
+            if model.bar.contains(where: { $0.kind == .vm }) {
+                Text("The VM itself: memory Linux keeps for its file cache and kernel, not yet given back to the Mac.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         if let free = model.freeInVM { Text(free).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
         if let note = model.note, note != model.headline {
             Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         let zones = vmMiB.flatMap { model.zones(vmMiB: $0)?.zones } ?? []
-        ForEach(model.rows) { row in
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                ZoneSwatch(docker: true, zone: zones.firstIndex { $0.name == row.name })
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(row.name).lineLimit(1).truncationMode(.middle)
-                    Text(row.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        ScrollsPast(count: model.rows.count, rowHeight: 34) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(model.rows) { row in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        ZoneSwatch(docker: true, zone: zones.firstIndex { $0.name == row.name })
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(row.name).lineLimit(1).truncationMode(.middle)
+                            Text(row.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                        Spacer(minLength: 8)
+                        Text(row.usage).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
                 }
-                Spacer(minLength: 8)
-                Text(row.usage).font(.caption).monospacedDigit().foregroundStyle(.secondary)
             }
         }
-        if let more = model.more { Text(more).font(.caption).foregroundStyle(.secondary) }
         ForEach(model.warnings, id: \.self) { w in
             Label(w, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
         }
@@ -88,7 +92,8 @@ struct DockerSection: View {
     private static func color(_ kind: DockerModel.Part.Kind) -> Color {
         switch kind {
         case .containers: Palette.docker
-        case .notReserved: Color.primary.opacity(0.07)
+        case .vm: Palette.docker.opacity(0.4)
+        case .mayTake: Color.primary.opacity(0.07)
         }
     }
 }

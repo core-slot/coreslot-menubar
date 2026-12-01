@@ -1,7 +1,7 @@
 import Foundation
 
 /// The popover's Docker block as text: what the VM takes of the Mac, the VM's own bar, a row per
-/// container, and a note when there is no figure to show. An engine's strings go through
+/// container, the biggest first, and a note when there is no figure to show. An engine's strings go through
 /// `SafeText`. Three figures stay apart: the VM's footprint on the Mac, its size, and what Docker
 /// estimates is free inside it.
 package struct DockerModel: Equatable, Sendable {
@@ -14,9 +14,10 @@ package struct DockerModel: Equatable, Sendable {
         package let usage: String
     }
 
-    /// A part of the VM's bar, whose whole is the VM's size.
+    /// A part of the VM's bar, whose whole is the VM's size: what its process holds on the Mac,
+    /// the containers' and the VM's own, then what it may still take.
     package struct Part: Equatable, Sendable {
-        package enum Kind: Equatable, Sendable { case containers, notReserved }
+        package enum Kind: Equatable, Sendable { case containers, vm, mayTake }
         package let kind: Kind
         package let mib: Int64
         package let text: String
@@ -24,31 +25,23 @@ package struct DockerModel: Equatable, Sendable {
 
     /// "On the Mac 5.5 GiB of a 12.0 GiB VM".
     package var onMac: String?
-    /// What the footprint holds, from the same reading: "of which containers about 0.3 GiB; the VM
-    /// itself about 1.9 GiB: …"; nil without a footprint.
-    package var split: String?
-    /// "may still take 6.5 GiB more of the Mac"; nil when the VM has touched all of its size.
-    package var grow: String?
+    /// Containers, the VM itself and what it may still take; the parts of size 0 but the
+    /// containers' are left out. None without both the footprint and the VM's size.
     package var bar: [Part] = []
     /// Docker's own estimate, `free_est_mib`: "7.4 GiB free in the VM".
     package var freeInVM: String?
     package var rows: [Row] = []
     package var note: String?
-    /// "+N more" under the rows past `shown`.
-    package var more: String?
     package var warnings: [String] = []
     /// Each container's usage, and theirs together, for the bar's zones.
     private var sizes: [Zone] = [], sizesMiB: Int64 = 0
 
     /// The main bar's Docker part (`vmMiB`) in its largest containers, five at most, largest
-    /// first, as the rows; the rest is the VM itself. None where `split` has no line (the
-    /// containers report more than the footprint) or the containers come to more than the part.
+    /// first, as the rows; the rest is the VM itself. None when the containers come to more than
+    /// the part, which they do whenever they report more than the footprint.
     package func zones(vmMiB: Int64) -> (zones: [Zone], restMiB: Int64)? {
-        split == nil ? nil : Zone.five(sizes, of: vmMiB, whole: sizesMiB)
+        Zone.five(sizes, of: vmMiB, whole: sizesMiB)
     }
-
-    /// The most containers drawn, the biggest by usage first.
-    package static let shown = 8
 
     /// Nothing was asked for, the coreslot does not know `--docker`, or Docker reading is `off`
     /// (turned off, or not for this machine): the block is not drawn.
@@ -70,33 +63,27 @@ package struct DockerModel: Equatable, Sendable {
             let g = Formatting.gib
             let footprint = s.vm.identified ? s.vm.footprintMiB : nil
             let containers = s.containers.reduce(0) { $0 + $1.usageMiB }
-            // None when the containers report more than the footprint: the line would contradict itself.
-            split = footprint.flatMap { f in
-                containers > f ? nil
-                    : "of which containers about \(g(containers)); the VM itself about \(g(f - containers)): Linux's file cache and memory not yet given back to the Mac"
-            }
             (sizes, sizesMiB) = (s.containers.map { Zone(name: SafeText.display($0.name), mib: $0.usageMiB) }, containers)
             switch (footprint, s.vm.memMiB) {
             case (let f?, let mem?):
                 onMac = "On the Mac \(g(f)) of a \(g(mem)) VM"
-                if mem > f { grow = "may still take \(g(mem - f)) more of the Mac" }
+                // Containers reported over the footprint are drawn up to it, with no VM itself.
+                let held = min(f, mem), used = min(containers, held)
+                bar = [Part(kind: .containers, mib: used, text: "containers \(g(used))"),
+                       Part(kind: .vm, mib: held - used, text: "the VM itself \(g(held - used))"),
+                       Part(kind: .mayTake, mib: mem - held, text: "may still take \(g(mem - held))")]
+                    .filter { $0.kind == .containers || $0.mib > 0 }
             case (let f?, nil): onMac = "On the Mac \(g(f))"
             case (nil, let mem?): onMac = "A \(g(mem)) VM; its process was not found on the Mac"
             case (nil, nil): break
             }
-            if let mem = s.vm.memMiB {
-                let used = min(containers, mem)
-                bar = [Part(kind: .containers, mib: used, text: "containers \(g(used))"),
-                       Part(kind: .notReserved, mib: mem - used, text: "not reserved \(g(mem - used))")]
-            }
             freeInVM = s.freeEstMiB.map { "\(g($0)) free in the VM" }
             let biggest = s.containers.sorted { ($0.usageMiB, $1.name) > ($1.usageMiB, $0.name) }
-            rows = biggest.prefix(Self.shown).map {
+            rows = biggest.map {
                 Row(fullID: $0.id, name: SafeText.display($0.name),
                     detail: ([$0.image] + ($0.project.isEmpty ? [] : [$0.project])).map(SafeText.display).joined(separator: " · "),
                     usage: "\(Formatting.size($0.usageMiB)) of \(Formatting.size($0.limitMiB))")
             }
-            if biggest.count > Self.shown { more = "+\(biggest.count - Self.shown) more" }
             if rows.isEmpty { note = "No containers running" }
         }
     }

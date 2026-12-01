@@ -1,7 +1,7 @@
 import CoreslotKit
 import SwiftUI
 
-/// Running rows, then waiting rows; past four and five the lists scroll and the rest stays put.
+/// Running rows, then waiting rows; past eight each list scrolls inside itself.
 struct ListsSection: View {
     let store: Store
     let live: PopoverModel.Live
@@ -23,14 +23,14 @@ struct ListsSection: View {
                 if let quiet = live.quietLine {
                     Text(quiet).font(.caption).foregroundStyle(toneColor(.mint)).padding(.horizontal, 14).padding(.bottom, 2)
                 }
-                Rows(items: live.running, visible: 4, height: Self.runningHeight) { _, row in
+                Rows(items: live.running, height: Self.runningHeight) { _, row in
                     RunningRowView(row: row, store: store) { dismiss(); store.askToStop(row.hold, host: row.host) }
                 }
             }
             if !live.waiting.isEmpty {
                 if !live.running.isEmpty { Divider() }
                 SectionTitle(text: "Waiting", count: live.waiting.count)
-                Rows(items: live.waiting, visible: 5, height: Self.waitingHeight) { i, row in
+                Rows(items: live.waiting, height: Self.waitingHeight) { i, row in
                     WaitingRowView(row: row, index: i, ids: live.waiting.map(\.id), store: store) { dismiss() }
                 }
                 if let note = live.recordNote {
@@ -67,23 +67,30 @@ private struct SectionTitle: View {
 
 private struct Rows<Item: Identifiable, Row: View>: View {
     let items: [Item]
-    let visible: Int
     let height: CGFloat
     @ViewBuilder let row: (Int, Item) -> Row
 
     var body: some View {
-        let list = VStack(spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                if i > 0 { Divider().padding(.leading, 14) }
-                row(i, item).frame(minHeight: height)
+        ScrollsPast(count: items.count, rowHeight: height) {
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                    if i > 0 { Divider().padding(.leading, 14) }
+                    row(i, item).frame(minHeight: height)
+                }
             }
         }
-        if items.count > visible {
-            // Half a row more than fits says that the list goes on.
-            ScrollView { list }.frame(height: (CGFloat(visible) + 0.5) * height)
-        } else {
-            list
-        }
+    }
+}
+
+/// A list of more than eight rows scrolls inside itself, half a row more than fits saying that it
+/// goes on; a shorter one is drawn whole.
+struct ScrollsPast<Content: View>: View {
+    let count: Int
+    let rowHeight: CGFloat
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if count > 8 { ScrollView { content }.frame(height: 8.5 * rowHeight) } else { content }
     }
 }
 

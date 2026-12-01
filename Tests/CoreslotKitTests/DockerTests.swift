@@ -19,14 +19,13 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
 }
 
 @Suite struct DockerModelTests {
-    // The VM's process has touched more than the VM's size here: nothing is left to grow.
-    // Mutation: say "still to grow" from `free_est_mib`; a line appears, red.
-    // Mutation: draw "not reserved" as the VM's whole size; the bar runs past the VM, red.
+    // The VM's process has touched more than the VM's size here: nothing is left to take.
+    // Mutation: the VM itself uncut, the footprint less the containers; the bar runs past the VM, red.
+    // Mutation: "may still take" from `free_est_mib`; a part appears, red.
     @Test func theBlocksLinesAndOneRowPerContainer() throws {
         let m = DockerModel(try reading())
-        #expect(m.onMac == "On the Mac 16.1 GiB of a 15.6 GiB VM" && m.grow == nil)
-        #expect(m.split == "of which containers about 1.3 GiB; the VM itself about 14.8 GiB: Linux's file cache and memory not yet given back to the Mac")
-        #expect(m.bar == [.init(kind: .containers, mib: 1301, text: "containers 1.3 GiB"), .init(kind: .notReserved, mib: 14708, text: "not reserved 14.4 GiB")])
+        #expect(m.onMac == "On the Mac 16.1 GiB of a 15.6 GiB VM")
+        #expect(m.bar == [.init(kind: .containers, mib: 1301, text: "containers 1.3 GiB"), .init(kind: .vm, mib: 14708, text: "the VM itself 14.4 GiB")])
         #expect(m.freeInVM == "14.4 GiB free in the VM")
         #expect(m.rows.map(\.name) == ["ci-job-1", "shop-web-1", "shop-redis-1"])
         #expect(m.rows.map(\.detail) == ["ci/app:abc123", "shop-web · shop", "redis:7.4-alpine · shop"])
@@ -35,26 +34,31 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
         #expect(m.note == nil)
     }
 
-    // Mutation: say "still to grow" as the VM's whole size; red.
-    // Mutation: leave the containers' part uncut; "not reserved" goes below 0, red.
+    // Mutation: "may still take" as the VM's size less the containers; the parts pass the VM, red.
+    @Test func thePartsAreWhatTheVMHoldsOnTheMacThenWhatItMayStillTake() throws {
+        let m = DockerModel(try reading(docker { d in
+            d["vm"] = ["mem_mib": 32768, "identified": true, "footprint_mib": 2253]
+        }))
+        #expect(m.bar.map(\.text) == ["containers 1.3 GiB", "the VM itself 0.9 GiB", "may still take 29.8 GiB"])
+        #expect(m.bar.reduce(0) { $0 + $1.mib } == 32768)
+    }
+
+    // Mutation: leave the containers' part uncut; the parts pass the VM, red.
     @Test func whatTheVMMayStillTakeOfTheMac() throws {
         let m = DockerModel(try reading(docker { d in
             d["vm"] = ["mem_mib": 12288, "identified": true, "footprint_mib": 5632]
             d["containers"] = [[ "id": String(repeating: "a", count: 64), "name": "big", "image": "img", "project": "", "usage_mib": 20000, "limit_mib": 12288] as [String: Any]]
         }))
-        #expect(m.onMac == "On the Mac 5.5 GiB of a 12.0 GiB VM" && m.grow == "may still take 6.5 GiB more of the Mac")
-        // Containers report more than the VM has: cut to it.
-        #expect(m.bar.map(\.mib) == [12288, 0])
-        // Containers about 19.5 GiB of a 5.5 GiB footprint would contradict itself: no split line.
-        // Mutation: no hide (the line with the VM itself about 0.0 GiB); red.
-        #expect(m.split == nil)
+        #expect(m.onMac == "On the Mac 5.5 GiB of a 12.0 GiB VM")
+        // Containers about 19.5 GiB of a 5.5 GiB footprint: drawn up to it, and no VM itself.
+        // Mutation: draw the VM itself anyway (keep the parts of size 0); red.
+        #expect(m.bar.map(\.kind) == [.containers, .mayTake] && m.bar.map(\.mib) == [5632, 6656])
         // The bar's Docker part stays one tone. Mutation: clamp the containers to the part; red.
         #expect(m.zones(vmMiB: 5632) == nil)
     }
 
     // Mutation: drop the rest (the VM itself); the sum misses the part, red.
-    // Mutation: zones whenever the split line shows, against the footprint, not the part the bar
-    // draws (cut to what outside has); red.
+    // Mutation: zones against the footprint, not the part the bar draws (cut to what outside has); red.
     @Test func theBarsDockerPartInZonesOfItsContainers() throws {
         let m = DockerModel(try reading())
         let z = try #require(m.zones(vmMiB: 16494))
@@ -68,10 +72,9 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
         let m = DockerModel(try reading(docker { d in
             d["vm"] = ["mem_mib": 16009, "identified": false, "footprint_mib": 16494]
         }))
-        #expect(m.onMac == "A 15.6 GiB VM; its process was not found on the Mac" && m.grow == nil)
-        // Mutation: the split line without a footprint (the raw `footprint_mib`); red.
-        #expect(m.split == nil)
-        #expect(m.bar.map(\.mib) == [1301, 14708])
+        #expect(m.onMac == "A 15.6 GiB VM; its process was not found on the Mac")
+        // Mutation: the parts from the raw `footprint_mib`; red.
+        #expect(m.bar.isEmpty)
     }
 
     // Mutation: say the reason of every state as the one of `no_reading`; red. `off` is in the
@@ -110,15 +113,14 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
         #expect(m.isEmpty)
     }
 
-    // Mutation: show every container, or the first eight in the engine's order; red.
-    @Test func onlyTheEightBiggestAreShown() throws {
+    // Mutation: the engine's order; red. Mutation: the first eight alone; red.
+    @Test func everyContainerBiggestFirst() throws {
         let m = DockerModel(try reading(docker { d in
             d["containers"] = (0..<12).map { i in
                 ["id": String(repeating: "a", count: 64), "name": "c\(i)", "image": "img", "project": "", "usage_mib": i * 10, "limit_mib": 100] as [String: Any]
             }
         }))
-        #expect(m.rows.map(\.name) == (4...11).reversed().map { "c\($0)" })
-        #expect(m.more == "+4 more")
+        #expect(m.rows.map(\.name) == (0...11).reversed().map { "c\($0)" })
     }
 
     // Mutation: print an engine's strings unescaped; red.

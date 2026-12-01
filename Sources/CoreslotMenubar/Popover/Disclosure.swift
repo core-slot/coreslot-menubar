@@ -6,7 +6,8 @@ struct Disclosure: Equatable {
 
     mutating func toggle() { isOpen.toggle() }
 
-    var chevron: String { isOpen ? "chevron.down" : "chevron.right" }
+    /// The chevron points right, and turns down as the block opens.
+    var chevronDegrees: Double { isOpen ? 90 : 0 }
     /// Read out with the line.
     var state: String { isOpen ? "expanded" : "collapsed" }
 }
@@ -44,6 +45,15 @@ struct Disclosures: Equatable {
     private mutating func toggle(_ block: Block) {
         if block == .outside { outside.toggle() } else { docker.toggle() }
     }
+
+    /// A block, or the by-job list, opens and closes as a disclosure does: its content slides in
+    /// with the popover's height following; at once under Reduce Motion.
+    static func animation(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .default }
+}
+
+extension AnyTransition {
+    /// An opened block's content, coming down from under its line.
+    static var disclosure: AnyTransition { .move(edge: .top).combined(with: .opacity) }
 }
 
 /// A block's line: what it holds, then a chevron; a click opens or closes the block.
@@ -51,13 +61,15 @@ struct DisclosureLine<Label: View>: View {
     @Binding var disclosures: Disclosures
     let block: Disclosures.Block
     @ViewBuilder let label: Label
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button { disclosures.lineClicked(block) } label: {
+        Button { withAnimation(Disclosures.animation(reduceMotion: reduceMotion)) { disclosures.lineClicked(block) } } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 label
                 Spacer(minLength: 8)
-                Image(systemName: disclosures[block].chevron).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(disclosures[block].chevronDegrees))
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())

@@ -26,9 +26,10 @@ struct Feed: Sendable {
     /// The choices made in Settings are kept in the app's defaults; a fixture keeps none.
     var keepsChoices = false
     /// What the outside list is built from: the process table, and the session's apps. Only
-    /// `live` reads the real ones; by default nothing is listed, so no test can reach them.
+    /// `live` reads the real ones; by default nothing is listed, so no test can reach them. Both
+    /// are read off the main actor.
     var processTable: any ProcessTable = NoProcesses()
-    var apps: @MainActor @Sendable () -> [any RunningApp] = { [] }
+    var apps: @Sendable () -> [any RunningApp] = { [] }
     /// The `ssh` that reads and acts on other machines.
     var ssh = URL(filePath: "/usr/bin/ssh")
 
@@ -385,7 +386,7 @@ final class Store {
             (docker, dockerAt) = (r, at)
             #if DEBUG
             let model = DockerModel(r)
-            Present.log("docker \(model.onMac ?? model.note ?? "none") rows \(model.rows.count) \(model.more ?? "")")
+            Present.log("docker \(model.onMac ?? model.note ?? "none") rows \(model.rows.count)")
             #endif
         }
     }

@@ -47,7 +47,7 @@ final class FakeCoreslot: Sendable {
     func advance(_ s: TimeInterval) { clock.withLock { $0 += s } }
 
     /// `table` and `apps`: made-up ones for the outside list; by default the feed's, which list nothing.
-    @MainActor func store(table: (any ProcessTable)? = nil, apps: @escaping @MainActor @Sendable () -> [any RunningApp] = { [] }) -> Store {
+    @MainActor func store(table: (any ProcessTable)? = nil, apps: @escaping @Sendable () -> [any RunningApp] = { [] }) -> Store {
         let runner = Runner { [self] _, args, _, _ in
             switch args.first {
             case "version": return RunResult(exitCode: 0, stdout: Data("coreslot 0.14.0 (protocol formats: 2)".utf8))
@@ -178,5 +178,20 @@ final class FakeCoreslot: Sendable {
     @Test(arguments: [(0, "0 seconds"), (1, "1 second"), (42, "42 seconds"), (60, "1 minute"), (179, "2 minutes"), (3600, "1 hour"), (3900, "1 hour 5 minutes"), (7260, "2 hours 1 minute")] as [(Int64, String)])
     func theTimerIsSpoken(_ s: Int64, _ words: String) {
         #expect(RunningRow.spoken(s) == words)
+    }
+}
+
+private struct Screen: ScreenFrames {
+    let frame: CGRect
+    let visibleFrame: CGRect
+}
+
+@MainActor @Suite struct PopoverHeightTests {
+    // A 13-inch MacBook Air, 956 points high and 919 below the menu bar, and a larger screen with
+    // the Dock at the bottom. Mutation: cap by the whole frame; red. Mutation: a constant cap; red.
+    @Test func noTallerThanItsScreensVisibleHeight() {
+        let air = Screen(frame: CGRect(x: 0, y: 0, width: 1470, height: 956), visibleFrame: CGRect(x: 0, y: 0, width: 1470, height: 919))
+        let large = Screen(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), visibleFrame: CGRect(x: 0, y: 76, width: 1728, height: 1004))
+        #expect(PopoverModel.maxHeight(on: air) == 903 && PopoverModel.maxHeight(on: large) == 988)
     }
 }
