@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Label colours, categorical: a label keeps its index for as long as the app knows it.
@@ -8,24 +9,26 @@ enum Palette {
     /// Docker's slate.
     static let docker = Color(red: 0.42, green: 0.48, blue: 0.56)
     static let outside = Color.secondary.opacity(0.55)
-    /// The compressor's RAM: outside's grey, paler than its zones and its plain rest.
+    /// The compressor's RAM: outside's grey, paler than its zones and its plain rest, a system tone and no app's hue.
     static let compressed = Color.secondary.opacity(0.3)
-    /// Each zone's step from its family's tone, in order: lighter and darker in turn, all five
-    /// apart, and none the tone itself, so the last zone stands apart from the plain rest.
-    private static let steps = [1.5, -1, 2, -2, 1]
+    /// Each zone's own hue, light and dark: outside's dusty sand, sage, mauve, olive and clay;
+    /// Docker's steel, cyan-grey, indigo-grey, teal-blue and periwinkle. Muted (chroma 13 to 22,
+    /// the jobs' colours 25 and more), far from the warning orange and the reserve's indigo, and
+    /// in lightness turn by turn, so neighbours differ by 12 or more in ΔE2000 and any two of a
+    /// family by 9 or more, the two families by 10 or more.
+    static let outsideHues = [Hue(0xCEBCA1, 0x897A64), Hue(0x8DA793, 0x516656), Hue(0xCCB1C4, 0x8A7383), Hue(0xA09F84, 0x60604A), Hue(0xD1AAA3, 0x8A6B65)]
+    static let dockerHues = [Hue(0x5990A9, 0x6797AE), Hue(0x88B0B3, 0x92B7BA), Hue(0x5C627E, 0x636986), Hue(0x4C7C83, 0x56838A), Hue(0xA0ABC8, 0xAEB9D4)]
+    private static let hueColors = (outside: outsideHues.map(\.color), docker: dockerHues.map(\.color))
 
     static func label(_ index: Int) -> Color { colors[index % colors.count] }
 
-    /// A zone: its family's tone, outside's grey or Docker's slate, under white or black by its
-    /// step. Closed, a step is 0.04 in both: neighbours differ by 4 to 5 in L*, faint, and the
-    /// part still reads as one. `sharp`, while its own block is open, 0.1, and Docker's 0.15, its
-    /// zones narrow: neighbours differ by 11 to 13 in L*, Docker's by 19, still greys beside the
-    /// jobs' colours. Closed on a light popover the families' zones do not meet in lightness;
-    /// dark, or open, the slate's blue keeps them apart.
+    /// A zone: its own hue over its family's tone, outside's grey or Docker's slate. Closed, the
+    /// hue is a faint tint at 0.2, neighbours 3 to 8 apart in ΔE2000, and the part still reads as
+    /// one; `sharp`, while its own block is open, the hue whole, as its row's swatch shows it.
     static func zone(_ sketch: inout Sketcher, _ rect: CGRect, docker: Bool, index: Int, sharp: Bool) {
         sketch.fill(Path(rect), with: docker ? self.docker : outside)
-        let step = steps[index % steps.count] * (sharp ? (docker ? 0.15 : 0.1) : 0.04)
-        sketch.fill(Path(rect), with: (step > 0 ? Color.white : .black).opacity(abs(step)))
+        let hues = docker ? hueColors.docker : hueColors.outside
+        sketch.fill(Path(rect), with: hues[index % hues.count].opacity(sharp ? 1 : 0.2))
     }
 
     static func fill(_ kind: MemoryModel.Kind) -> Color {
@@ -81,6 +84,22 @@ struct ZoneSwatch: View {
             if let zone { Palette.zone(&context, CGRect(origin: .zero, size: size), docker: docker, index: zone, sharp: true) }
         }
         .frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2)).accessibilityHidden(true)
+    }
+}
+
+/// A colour as 0xRRGGBB in sRGB, one for the light appearance and one for the dark.
+struct Hue: Hashable {
+    let light: UInt32, dark: UInt32
+
+    init(_ light: UInt32, _ dark: UInt32) { (self.light, self.dark) = (light, dark) }
+
+    var color: Color {
+        let (light, dark) = (light, dark)
+        return Color(nsColor: NSColor(name: nil) { Self.rgb($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light) })
+    }
+
+    private static func rgb(_ v: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat(v >> 16 & 0xFF) / 255, green: CGFloat(v >> 8 & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
     }
 }
 

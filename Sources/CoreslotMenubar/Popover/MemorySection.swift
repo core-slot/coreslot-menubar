@@ -80,7 +80,8 @@ struct MemorySection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
-                if let swap = model.swap { Text(swap).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
+                // Apart from the RAM legend by a disk glyph: swap is not RAM.
+                if let swap = model.swap { Label(swap, systemImage: "internaldrive").font(.caption).foregroundStyle(.secondary).monospacedDigit() }
             }
             if let shortfall = model.shortfall {
                 Label(shortfall, systemImage: "exclamationmark.triangle")
