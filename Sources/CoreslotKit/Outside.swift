@@ -237,9 +237,9 @@ package struct OutsideList {
         return (zones, part - zones.reduce(0) { $0 + $1.mib })
     }
 
-    /// "in swap on disk 20.1 GiB", under the bar's legend; nil when no swap is used.
+    /// "Swap on disk: 20.1 GiB (not counted in RAM above)", under the bar's legend; nil when no swap is used.
     package var swapLine: String? {
-        system.swapMiB.flatMap { $0 > 0 ? "in swap on disk \(Formatting.gib($0))" : nil }
+        system.swapMiB.flatMap { $0 > 0 ? "Swap on disk: \(Formatting.gib($0)) (not counted in RAM above)" : nil }
     }
 
     /// The closed line's figure: "39.3 GiB", and under the next job's shortfall (`next`'s)

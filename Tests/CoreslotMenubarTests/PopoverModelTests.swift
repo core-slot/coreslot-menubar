@@ -1,5 +1,5 @@
 import CoreslotKit
-import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 @testable import CoreslotMenubar
@@ -193,5 +193,53 @@ private struct Screen: ScreenFrames {
         let air = Screen(frame: CGRect(x: 0, y: 0, width: 1470, height: 956), visibleFrame: CGRect(x: 0, y: 0, width: 1470, height: 919))
         let large = Screen(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), visibleFrame: CGRect(x: 0, y: 76, width: 1728, height: 1004))
         #expect(PopoverModel.maxHeight(on: air) == 903 && PopoverModel.maxHeight(on: large) == 988)
+    }
+
+    // The menu bar extra's window is as tall as the popover's least height, `--present`'s as its
+    // ideal one: both are the content's, up to the cap. Mutation: the body a bare ScrollView under
+    // the popover's maximum height; its least height is the header and the footer alone, red.
+    @Test func asTallAsItsContentUpToTheScreen() async {
+        let store = FakeCoreslot().store()
+        await store.readOnce()
+        let tall = wholeHeight(store, below: 2000), short = wholeHeight(store, below: 400)
+        #expect(tall > 400)
+        #expect(abs(short - 384) <= 0.5)
+    }
+
+    // The same for another machine's detail and for notices alone, this Mac's body then only the
+    // machines. Mutation: as above; each state's least height is its header's, red.
+    @Test func anotherMachineAndNoticesAloneTooAreTheirContentsHeight() async throws {
+        let rig = try Rig()
+        let remote = rig.store()
+        await remote.hostReader.readAll()
+        remote.shownHost = "test-host"
+        #expect(remote.hostReader.machines["test-host"]?.state.document != nil)
+        _ = wholeHeight(remote, below: 2000)
+        let fake = FakeCoreslot()
+        fake.edit { $0["schema"] = 2 }
+        let notices = fake.store()
+        await notices.readOnce()
+        notices.hostNames = ["test-host"] // after the read: never read, so no ssh runs
+        #expect({ if case .noticeOnly = notices.popover.body { true } else { false } }())
+        _ = wholeHeight(notices, below: 2000)
+    }
+
+    /// Expects the popover's least height (the menu bar extra's window) to be its ideal one and
+    /// above its header's alone, on a screen `visible` points high below the menu bar; the ideal.
+    private func wholeHeight(_ store: Store, below visible: CGFloat) -> CGFloat {
+        let screen = Screen(frame: CGRect(x: 0, y: 0, width: 1470, height: visible + 37), visibleFrame: CGRect(x: 0, y: 0, width: 1470, height: visible))
+        func host(_ view: some View) -> NSHostingController<some View> {
+            let host = NSHostingController(rootView: view)
+            host.sizingOptions = .preferredContentSize
+            NSWindow(contentViewController: host).contentView?.layoutSubtreeIfNeeded()
+            return host
+        }
+        let popover = host(PopoverView(store: store, openTimeline: {}, screen: screen))
+        let model = store.shownHost.map(store.popover(host:)) ?? store.popover
+        let header = host(HeaderView(model: model, openTimeline: {}, host: store.shownHost).frame(width: 400)).preferredContentSize.height
+        let (least, ideal) = (popover.sizeThatFits(in: CGSize(width: 400, height: 0)).height, popover.preferredContentSize.height)
+        #expect(abs(least - ideal) <= 0.5)
+        #expect(least > header + 0.5)
+        return ideal
     }
 }

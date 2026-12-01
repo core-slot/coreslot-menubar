@@ -52,4 +52,13 @@ import Testing
         #expect(d.sharpens(.zone(docker: mine, index: 2)) && !d.sharpens(.zone(docker: other, index: 2)))
         #expect(!d.sharpens(.outside) && !d.sharpens(.docker))
     }
+
+    // Mutation: one hue for every zone of a family; red. Mutation: Docker's hues outside's; red.
+    @Test func eachZoneHasItsOwnHueAndTheFamiliesShareNone() {
+        let (outside, docker) = (Palette.outsideHues, Palette.dockerHues)
+        for hues in [outside, docker] {
+            #expect(hues.count == 5 && Set(hues.map(\.light)).count == 5 && Set(hues.map(\.dark)).count == 5)
+        }
+        #expect(Set(outside.map(\.light)).isDisjoint(with: docker.map(\.light)) && Set(outside.map(\.dark)).isDisjoint(with: docker.map(\.dark)))
+    }
 }

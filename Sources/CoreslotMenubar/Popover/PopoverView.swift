@@ -35,20 +35,20 @@ struct PopoverView: View {
         let host = store.shownHost.flatMap { store.hostReader.machines[$0] == nil ? nil : $0 }
         let model = host.map(store.popover(host:)) ?? store.popover
         let here: PopoverModel.Live? = if host == nil, case .live(let l) = model.body { l } else { nil }
-        VStack(alignment: .leading, spacing: 0) {
+        PopoverStack(cap: PopoverModel.maxHeight(on: screen ?? windowScreen ?? NSScreen.main)) {
             HeaderView(model: model, openTimeline: openTimeline, host: host) { store.shownHost = nil }
             if let host { HostLine(store: store, host: host) }
             ScrollViewReader { proxy in
                 ScrollView { VStack(alignment: .leading, spacing: 0) { content(model, host: host, here: here, proxy: proxy) } }
                     .scrollBounceBehavior(.basedOnSize)
             }
+            .layoutValue(key: PopoverStack.Scrolls.self, value: true)
             if let here {
                 Divider()
                 FooterView(totals: here.totals, openTimeline: openTimeline)
             }
         }
         .frame(width: 400)
-        .frame(maxHeight: PopoverModel.maxHeight(on: screen ?? windowScreen ?? NSScreen.main))
         .background(ScreenProbe { windowScreen = $0 })
         .onAppear {
             if opensOutside { disclosures.lineClicked(.outside) }
@@ -105,6 +105,33 @@ struct PopoverView: View {
             Divider()
         }
         RecentStrip(model: live.strip)
+    }
+}
+
+/// A column of its views at their ideal heights, the scrolling one cut to what the others leave of
+/// the cap: the same height whatever it is offered. The menu bar extra's window takes the least
+/// height its content allows, and a ScrollView alone allows none.
+private struct PopoverStack: Layout {
+    struct Scrolls: LayoutValueKey { static let defaultValue = false }
+    let cap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return CGSize(width: width, height: heights(width, subviews).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (view, height) in zip(subviews, heights(bounds.width, subviews)) {
+            view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height
+        }
+    }
+
+    private func heights(_ width: CGFloat, _ subviews: Subviews) -> [CGFloat] {
+        let ideal = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        let others = zip(subviews, ideal).filter { !$0.0[Scrolls.self] }.map(\.1).reduce(0, +)
+        return zip(subviews, ideal).map { $0[Scrolls.self] ? min($1, max(0, cap - others)) : $1 }
     }
 }
 

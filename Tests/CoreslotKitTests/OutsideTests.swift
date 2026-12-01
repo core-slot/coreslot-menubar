@@ -233,7 +233,7 @@ private let dockerProcesses = [
 
     // Mutation: the line whatever swap holds; red at 0.
     @Test func theSwapLineShowsOnlyWhenSwapIsUsed() throws {
-        #expect(try compressed().swapLine == "in swap on disk 20.1 GiB")
+        #expect(try compressed().swapLine == "Swap on disk: 20.1 GiB (not counted in RAM above)")
         #expect(try compressed(.init(compressor: reference.compressor, swapMiB: 0)).swapLine == nil)
         #expect(try list().swapLine == nil)
     }
@@ -245,7 +245,7 @@ private let dockerProcesses = [
         #expect(noSwap.swapLine == nil && noSwap.zones(outsideMiB: segment).zones.last?.mib == 22016)
         let noCompressor = try compressed(.init(swapMiB: 20582))
         #expect(!noCompressor.zones(outsideMiB: segment).zones.contains { $0.compressed } && noCompressor.remainder(outsideMiB: segment) == nil)
-        #expect(noCompressor.swapLine == "in swap on disk 20.1 GiB")
+        #expect(noCompressor.swapLine == "Swap on disk: 20.1 GiB (not counted in RAM above)")
     }
 
     // What quitting surely frees is what is in RAM: at 7.8 GiB short, Safari's footprint (22.5 GiB)

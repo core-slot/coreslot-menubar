@@ -93,7 +93,7 @@ struct MemoryModel {
     var jobs: [JobRow] = []
     var legend: [LegendItem] = []
     var shortfall: String?
-    /// "in swap on disk 20.1 GiB" under the legend, from the outside scan, while swap is used.
+    /// "Swap on disk: 20.1 GiB (not counted in RAM above)" under the legend, from the outside scan, while swap is used.
     var swap: String?
     /// The bar's outside part, and the next job's shortfall, for the outside list.
     var outsideMiB: Int64 = 0
@@ -310,7 +310,7 @@ extension Store {
         (m.segments, m.byJob) = (segments(bar.segments), segments(bar.byJob))
         m.jobs = MemoryBar.jobRows(doc.holds).map { .init(index: $0.index, color: colors[$0.index], label: $0.label, text: $0.text, note: $0.note) }
         m.inUse = Formatting.size(bar.segments.prefix { $0.kind != .reserved }.reduce(0) { $0 + $1.mib })
-        m.ofMachine = "in use of \(Formatting.size(machine))"
+        m.ofMachine = "of \(Formatting.size(machine)) RAM in use"
         m.legend = bar.legend(dockerAgeS: dockerAt.map { Int64(now.timeIntervalSince($0)) }).map { item in
             let kind: MemoryModel.Kind = switch item.kind {
             case .outside: .outside
