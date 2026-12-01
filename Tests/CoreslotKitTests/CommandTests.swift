@@ -110,12 +110,13 @@ private final class Recorder: Sendable {
 
     // Each exit status and line, one row each. Mutation: 255 always unreachable; the row of a connection that
     // dropped after it was made reads unreachable, red. Mutation: classify 255 locally as over ssh;
-    // the local 255 row reads unreachable, red. Mutation: read 70 as refused; red.
+    // the local 255 row reads unreachable, red. Mutation: read 70 as too old; red.
     @Test(arguments: [
         (0, "", false, true, ActionOutcome.done),
         (75, "coreslot: no live hold 01794600000000000000-0000041001-000004\nusage", false, true, .refused("coreslot: no live hold 01794600000000000000-0000041001-000004")),
         (64, "coreslot: flag provided but not defined: -to\n", false, true, .tooOld("coreslot: flag provided but not defined: -to")),
-        (70, "coreslot: unknown command\n", false, false, .tooOld("coreslot: unknown command")),
+        (70, "coreslot: internal error: open state: permission denied\n", false, false,
+         .refused("coreslot: internal error: open state: permission denied")),
         (127, "sh: coreslot: command not found\n", false, true, .notFound),
         (255, "ssh: Could not resolve hostname build-host: nodename nor servname provided, or not known\n", false, true,
          .unreachable("ssh: Could not resolve hostname build-host: nodename nor servname provided, or not known")),

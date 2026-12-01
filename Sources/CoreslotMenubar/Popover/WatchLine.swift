@@ -39,7 +39,7 @@ extension Store {
                 "no run has sampled the machine in the last 6 s": "No job has read memory in the last 6 s.",
                 "the last sample is a gap (the machine slept, or a reading is missing)": "The last reading is a gap: the Mac slept, or a reading is missing.",
             ]
-            (title, text) = ("Protecting when needed.", words[w.reason] ?? SafeText.display(w.reason))
+            (title, text) = words[w.reason].map { ("Protecting when needed.", $0) } ?? ("Not protecting:", SafeText.display(w.reason))
         }
         return WatchLine(title: title, text: text, enforcing: w.mode.map { $0 == "enforce" }, switching: watchAsked != nil)
     }

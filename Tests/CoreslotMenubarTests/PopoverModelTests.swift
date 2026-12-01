@@ -83,6 +83,26 @@ final class FakeCoreslot: Sendable {
         #expect(store.running(0).pending == nil && store.running(0).figures.reserved == "reserved 4.0 GiB (set 4.0)")
     }
 
+    // A run older than `trim --to` never shows the target. Mutation: never give up on it; the row
+    // stays "sent, not taken yet", red. Mutation: give up after one reading; the second check is red.
+    // Mutation: keep the ask on Follow use; the last check is red.
+    @Test func aReserveNotTakenEndsAfterThreeReadingsOrOnFollowUse() async {
+        let fake = FakeCoreslot()
+        let store = fake.store()
+        await store.readOnce()
+        let hold = store.running(0).hold
+        await store.setReserve(hold, mib: 4096)
+        await store.readOnce()
+        await store.readOnce()
+        #expect(store.running(0).pending?.text == "→ 4.0 GiB sent, not taken yet")
+        await store.readOnce()
+        #expect(store.running(0).pending == nil)
+        #expect(store.live?.failure == "\(LabelSplit(hold.label).command) did not take the reserve of 4.0 GiB")
+        await store.setReserve(hold, mib: 4096)
+        await store.followUse(hold)
+        #expect(store.running(0).pending == nil)
+    }
+
     // Mutation: keep the ask after a refusal; the row stays "→ 4.0 GiB", red.
     // Mutation: drop the line at 5 s, or never; one of the two checks is red.
     @Test func aRefusalRestoresTheFigureAndSaysWhyFor10s() async {

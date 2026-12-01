@@ -239,7 +239,7 @@ final class Store {
     }
 
     /// Runs `action` with the `coreslot` in use; `then` sees how it ended before the next reading
-    /// is asked for. A failure is said under the lists for 10 s, escaped; a 64 or 70 in the words
+    /// is asked for. A failure is said under the lists for 10 s, escaped; a 64 in the words
     /// `tooOld`. An answer that comes after a new choice in Settings is dropped.
     func act(_ action: CoreslotAction, tooOld: String = "coreslot on this Mac is too old for this: update it",
              then: (ActionOutcome) -> Void = { _ in }) async {
