@@ -38,7 +38,8 @@ at most every 30 s with `ssh -o BatchMode=yes -o ConnectTimeout=5 … <host> 'co
 
 - macOS 26 or later, on Apple silicon.
 - coreslot 0.8.0 or later. With an older coreslot the app says so and shows what that release's
-  `status --json` gives.
+  `status --json` gives. Setting a running job's reserve and stopping a job need coreslot 0.14:
+  an older one refuses them, and the app says "update it".
 
 The app finds `coreslot` in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and then on its
 own `PATH`. In Settings it can be pointed at another binary, and, for development, at another state
