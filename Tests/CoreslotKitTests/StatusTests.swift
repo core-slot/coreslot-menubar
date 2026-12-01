@@ -128,4 +128,56 @@ enum Fixture {
         })
         #expect(decoded.holds.map(\.pid) == [9_999_999_999, 9_999_999_999])
     }
+
+    // Mutation: spell the key of Hold.targetMiB `target`; it decodes nil, red. Mutation: spell
+    // Watch.nextVictim's key `victim`; it decodes "", red. Mutation: read `start_requests` from
+    // `cancel_requests`; red.
+    @Test(arguments: Fixture.statusNames)
+    func theV2KeysReadAsTheFixtureHasThem(_ name: String) throws {
+        let doc = try StatusDocument.decode(Fixture.data(name))
+        let raw = try Fixture.object(name)
+        let holds = raw["holds"] as! [[String: Any]], tickets = raw["tickets"] as! [[String: Any]]
+        let watch = raw["watch"] as! [String: Any]
+        let int = { (o: [String: Any], k: String) in (o[k] as? NSNumber)?.int64Value }
+        let flag = { (o: [String: Any], k: String) in o[k] as? Bool ?? false }
+        #expect(doc.holds.map(\.targetMiB) == holds.map { int($0, "target_mib") })
+        #expect(doc.holds.map(\.askedMiB) == holds.map { int($0, "asked_mib") ?? int($0, "need_mib")! })
+        #expect(doc.holds.map(\.noCPUS) == holds.map { int($0, "no_cpu_s") })
+        #expect(doc.holds.map { [$0.trimmed, $0.forced, $0.quiet, $0.noStop, $0.ownerExited] }
+            == holds.map { h in ["trimmed", "forced", "quiet", "no_stop", "owner_exited"].map { flag(h, $0) } })
+        #expect(doc.tickets.map { [$0.quiet, $0.noStop] } == tickets.map { [flag($0, "quiet"), flag($0, "no_stop")] })
+        #expect(doc.head == raw["head"] as? String)
+        #expect(doc.startRequests.map(\.ticket) == ((raw["start_requests"] as? [[String: Any]]) ?? []).map { $0["ticket"] as! String })
+        #expect(doc.watch.nextVictim == watch["next_victim"] as? String ?? "")
+        #expect(doc.watch.mode == watch["mode"] as? String && doc.watch.modeSource == watch["mode_source"] as? String)
+    }
+
+    // The busy fixture gives every v2 key a value, so the comparison above bites.
+    @Test func theBusyFixtureCarriesEveryV2Key() throws {
+        let doc = try StatusDocument.decode(Fixture.data("status-v2-busy.json"))
+        #expect(doc.holds.count == 3 && doc.tickets.count == 3)
+        let h = doc.holds
+        #expect(h[0].targetMiB == 3072 && h[0].askedMiB == 8192 && h[0].trimmed && h[0].stops == 1)
+        #expect(h[1].quiet && h[1].noCPUS == 1800 && h[2].forced && h[2].noStop)
+        #expect(doc.watch.nextVictim == h[0].name && doc.watch.mode == "enforce" && doc.watch.modeSource == "config")
+        #expect(doc.head == doc.tickets[0].id && doc.tickets[1].noStop && doc.tickets[2].quiet)
+        #expect(doc.startRequests.map { "\($0.ticket) \($0.ageS) \($0.unanswered)" } == ["\(doc.tickets[1].id) 12.5 true"])
+    }
+
+    // An older coreslot's document has none of the keys added since 0.8.0: each takes its default.
+    // Mutation: decode a hold's `trimmed` with `decode` (required); every older fixture with a hold
+    // fails, red. Mutation: take `asked_mib` as 0 when absent; red. Mutation: drop the id read from
+    // the name (`?? ""`); red.
+    @Test(arguments: Fixture.statusNames.filter { !$0.hasPrefix("status-v2-") })
+    func anOlderDocumentTakesTheDefaults(_ name: String) throws {
+        let doc = try StatusDocument.decode(Fixture.data(name))
+        for h in doc.holds {
+            #expect(h.askedMiB == h.needMiB && h.targetMiB == nil && h.noCPUS == nil)
+            #expect(!h.trimmed && !h.forced && !h.quiet && !h.noStop)
+            #expect(h.id == h.name.split(separator: "-").prefix(3).joined(separator: "-") && h.id.count == 38)
+        }
+        #expect(doc.tickets.allSatisfy { !$0.quiet && !$0.noStop })
+        #expect(doc.head == nil && doc.startRequests.isEmpty)
+        #expect(doc.watch.nextVictim == "" && doc.watch.mode == nil && doc.watch.modeUntilNS == 0)
+    }
 }
