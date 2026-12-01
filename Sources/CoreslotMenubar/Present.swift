@@ -125,6 +125,17 @@ enum Present {
         }),
         .init(name: "quiet", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = $0["label"] as? String != "check@web-app" } }),
         .init(name: "machines", fixture: "v2-busy", hosts: ["build-host", "test-host", "lab-host"]),
+        // build-host's detail: a cancel in flight there, and a start that got no answer.
+        .init(name: "remote-detail", fixture: "v2-busy", seed: { s in
+            guard let t = s.document(on: "build-host")?.tickets, let a = CoreslotID(t[0].id), let b = CoreslotID(t[1].id) else { return }
+            s.shownHost = "build-host"
+            s.hostReader.machines["build-host"]?.acting = (.cancel(a), "\(CoreslotAction.cancel(a).word) on build-host…")
+            s.hostReader.machines["build-host"]?.note = (Words.remote(.noAnswer, host: "build-host", action: .start(b))!, s.now.addingTimeInterval(3600))
+        }, hosts: ["build-host"]),
+        .init(name: "remote-stale", fixture: "v2-busy", seed: { s in
+            s.shownHost = "build-host"
+            s.hostReader.machines["build-host"]?.state.readAt = s.now.addingTimeInterval(-75)
+        }, hosts: ["build-host"]),
         // Outside, Docker's VM, coreslot split by job with check's parts outlined, free, the reserve.
         .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
         // The outside list over a made-up process table, against lint's 3.2 GiB short; one app

@@ -216,16 +216,20 @@ final class Store {
         }
     }
 
-    /// Asks before withdrawing a waiting request, then runs `coreslot cancel`.
-    func askToCancel(_ ticket: StatusDocument.Ticket) {
+    /// This Mac's document, or with `host` that machine's last.
+    func document(on host: String?) -> StatusDocument? { host.map { hostReader.machines[$0]?.state.document } ?? document }
+
+    /// Asks before withdrawing a waiting request, then runs `coreslot cancel`, on `host` when given.
+    func askToCancel(_ ticket: StatusDocument.Ticket, host: String? = nil) {
         let id = SafeText.display(ticket.id)
-        guard let binary, !acting else { return Log.actions.say("cancel not asked, \(acting ? "another action is in flight" : "no coreslot"): ticket \(id)") }
+        if let host { return remote(AlertText.cancel(ticket, host: host), CoreslotID(ticket.id).map { .cancel($0) }, on: host) }
+        guard let binary, !acting, let cid = CoreslotID(ticket.id) else { return Log.actions.say("cancel not asked, \(acting ? "another action is in flight" : "no coreslot"): ticket \(id)") }
         acting = true
         Log.actions.say("cancel asked: ticket \(id)")
         Task {
             defer { acting = false }
             guard Confirm.ask(AlertText.cancel(ticket)) else { return Log.actions.say("cancel declined: ticket \(id)") }
-            switch await cancel(ticketID: ticket.id, using: binary, runner: runner) {
+            switch await cancel(cid, using: binary, runner: runner) {
             case .requested:
                 Log.actions.say("cancel requested: ticket \(id)")
                 await source?.readNow() // `status` lists the request, as it does one made elsewhere
@@ -240,8 +244,10 @@ final class Store {
         }
     }
 
-    /// Checks the hold's process, asks, checks again, and only then sends `SIGTERM`.
-    func askToStop(_ hold: StatusDocument.Hold) {
+    /// Checks the hold's process, asks, checks again, and only then sends `SIGTERM`. On another
+    /// machine, asks and runs `coreslot stop`, which checks the process there.
+    func askToStop(_ hold: StatusDocument.Hold, host: String? = nil) {
+        if let host { return remote(AlertText.stop(hold, host: host), CoreslotID(hold.id).map { .stop($0) }, on: host) }
         let (runner, inspector, name) = (runner, feed.inspector, SafeText.display(hold.name))
         let who = "pid \(hold.pid), started unknown, hold \(name)"
         guard let binary, !acting else { return Log.actions.say("stop not asked, \(acting ? "another action is in flight" : "no coreslot"): \(who)") }
@@ -267,6 +273,12 @@ final class Store {
                 await source?.readNow()
             }
         }
+    }
+
+    /// Asks `alert`, then runs `action` on `host`; nothing for an id outside the grammar.
+    private func remote(_ alert: AlertText.Alert, _ action: CoreslotAction?, on host: String) {
+        guard let action else { return }
+        Task { if ask(alert.title, alert.message, alert.confirm) { await hostReader.act(action, on: host) } }
     }
 
     /// Runs `action` with the `coreslot` in use; `then` sees how it ended before the next reading

@@ -78,6 +78,8 @@ struct MemoryModel {
     var outsideMiB: Int64 = 0
     var next: (text: String, shortMiB: Int64)?
     var unread: String?
+    /// This Mac's bar: its outside part opens what outside is made of.
+    var outsideList = true
 
     /// The bar's parts as fractions of the machine, each in its kind; a hold's in its label's colour.
     static func segments(_ list: [MemoryBar.Segment], machineMiB machine: Int64, short: Bool, colors: [Int]) -> [Segment] {
@@ -121,6 +123,8 @@ struct RunningRow: Identifiable {
     /// "first queued 14m ago": a restarted run's timer starts again, its arrival does not.
     let queued: String
     let menu: [RowItem]
+    /// The machine it runs on; nil for this Mac.
+    let host: String?
 
     /// The timer for VoiceOver: "3 minutes", "1 hour 5 minutes".
     static func spoken(_ s: Int64) -> String {
@@ -153,6 +157,7 @@ struct WaitingRow: Identifiable {
     /// A live ticket without a cancel pending: it can be moved and started.
     let movable: Bool
     let menu: [RowItem]
+    let host: String?
 
     /// The chip: a quiet job running makes every ticket wait for it, from the first reading; else
     /// the run's latest `waiting` line.
@@ -162,6 +167,13 @@ struct WaitingRow: Identifiable {
         let tone = Words.reasons.first { $0.key == (w.reason.hasPrefix("restart_") ? "restart_" : w.reason) }?.tone
         return (Words.reason(w, needMiB: needMiB, realMemory: realMemory, ageS: ageS) ?? SafeText.display(w.reason), tone)
     }
+}
+
+/// Another machine's part in its rows: its state, and why its actions wait, if they do.
+struct Remote {
+    let host: String
+    let machine: Machine
+    let blocked: String?
 }
 
 /// The last 30 minutes and a forecast zone of a quarter of that after now, drawn as the timeline
@@ -193,6 +205,18 @@ extension Store {
         }
     }
 
+    /// Another machine's body, from its last document, with none of this Mac's record, Docker or
+    /// outside list; why the last read failed heads it.
+    func popover(host: String) -> PopoverModel {
+        let m = hostReader.machines[host] ?? Machine()
+        guard let doc = m.state.document else {
+            return PopoverModel(level: nil, tone: .unknown, notices: [], body: m.state.failure.map { .unavailable(state: $0, fix: "") } ?? .reading)
+        }
+        let notices = (m.state.failure.map { [$0] } ?? []) + m.state.notices.map { Words.notice($0).header }
+        let remote = Remote(host: host, machine: m, blocked: hostReader.blocked(host))
+        return PopoverModel(level: Words.level(doc), tone: Self.tone(doc.watch.level), notices: notices, body: .live(live(doc, remote)))
+    }
+
     static func tone(_ level: String) -> PopoverModel.Tone {
         switch level {
         case "green": .calm
@@ -204,11 +228,12 @@ extension Store {
 
     private var nowNS: Int64 { now.nanosecondsSince1970 }
 
-    private func live(_ doc: StatusDocument) -> PopoverModel.Live {
-        let off = recordState == .looksOff
+    private func live(_ doc: StatusDocument, _ remote: Remote? = nil) -> PopoverModel.Live {
+        // Another machine's run log is not read: its chips are the ones status implies.
+        let off = remote != nil || recordState == .looksOff
         var live = doc.tickets.filter(\.live)
         // A move runs: the row stays where it was dropped until a reading shows the order.
-        if let m = moving, let from = live.firstIndex(where: { $0.id == m.id }) {
+        if remote == nil, let m = moving, let from = live.firstIndex(where: { $0.id == m.id }) {
             let t = live.remove(at: from)
             let at: Int? = switch m.place {
             case .first: 0
@@ -219,26 +244,28 @@ extension Store {
             live.insert(t, at: at ?? from)
         }
         let quiet = QuietLine.waiting(doc.holds)
-        let rows = live.enumerated().map { i, t in waitingRow(t, at: i, of: live, doc: doc, quiet: quiet, recordOff: off) }
-        let totals = report.map { r in
+        let rows = live.enumerated().map { i, t in waitingRow(t, at: i, of: live, doc: doc, quiet: quiet, recordOff: off, remote) }
+        let totals = remote != nil ? nil : report.map { r in
             r.runs == 0 ? "Last 24 h: no runs"
                 : "Last 24 h: \(r.runs) \(r.runs == 1 ? "run" : "runs") · median wait \(Formatting.duration(r.medianWaitS)) · longest \(Formatting.duration(r.longestWaitS))"
         }
         return PopoverModel.Live(
-            memory: memory(doc), running: doc.holds.map { runningRow($0, watch: doc.watch) }, waiting: rows,
-            recordNote: off && !rows.isEmpty ? "coreslot's local record looks off, so no reasons or usual times are shown." : nil,
-            strip: strip(doc, recordOff: off), totals: totals,
-            failure: failure.flatMap { now < $0.until ? $0.text : nil }, quietLine: QuietLine.text(doc.holds), watch: watchLine(doc))
+            memory: memory(doc, remote), running: doc.holds.map { runningRow($0, watch: doc.watch, remote) }, waiting: rows,
+            recordNote: remote == nil && off && !rows.isEmpty ? "coreslot's local record looks off, so no reasons or usual times are shown." : nil,
+            strip: remote == nil ? strip(doc, recordOff: off) : RunStrip(startNS: 0, endNS: 1, nowNS: 0, rows: []), totals: totals,
+            failure: (remote.map { $0.machine.note } ?? failure).flatMap { now < $0.until ? $0.text : nil },
+            quietLine: QuietLine.text(doc.holds), watch: watchLine(doc, remote))
     }
 
-    private func memory(_ doc: StatusDocument) -> MemoryModel {
+    private func memory(_ doc: StatusDocument, _ remote: Remote?) -> MemoryModel {
         var m = MemoryModel()
+        m.outsideList = remote == nil
         guard let mem = doc.mem else {
             m.unread = "Memory could not be read"
             return m
         }
         m.free = Words.free(mem)
-        guard let bar = MemoryBar(doc, dockerMiB: MemoryBar.docker(dockerShown)), let machine = mem.machineMiB, machine > 0 else {
+        guard let bar = MemoryBar(doc, dockerMiB: remote == nil ? MemoryBar.docker(dockerShown) : nil), let machine = mem.machineMiB, machine > 0 else {
             m.free! += " · \(Formatting.size(mem.reservedMiB)) reserved"
             return m
         }
@@ -264,16 +291,22 @@ extension Store {
         return m
     }
 
-    private func runningRow(_ h: StatusDocument.Hold, watch: StatusDocument.Watch) -> RunningRow {
+    /// On another machine the stop is always offered, as coreslot there checks the process; every
+    /// action waits while one runs there or its reading is old.
+    private func runningRow(_ h: StatusDocument.Hold, watch: StatusDocument.Watch, _ remote: Remote?) -> RunningRow {
         let typical = h.typicalS ?? 0
-        let points = record.tracks.points(h.name)
-        let peak = record.tracks.peak(h.name)
+        let tracks = remote?.machine.state.tracks ?? record.tracks
+        let points = tracks.points(h.name)
+        let peak = tracks.peak(h.name)
         let top = Double(max(1, peak ?? 0))
-        let (split, reserve) = (LabelSplit(h.label), ReserveField(h))
-        let pending = reserves[h.name].map { ask in
+        let split = LabelSplit(h.label)
+        var reserve = ReserveField(h)
+        let acting = remote?.machine.acting.flatMap { $0.action.ids.first?.description == h.id ? $0.words : nil }
+        let pending = remote != nil ? acting.map { ($0, true) } : reserves[h.name].map { ask in
             ask.phase == .notTaken ? (ReserveField.pending(ask.mib) + " " + ReserveField.notTakenYet, false) : (ReserveField.pending(ask.mib), true)
         }
-        let stoppable = h.stoppable == true && !unchecked.contains(h.name)
+        if remote?.blocked != nil { reserve.offered = false }
+        let stoppable = remote.map { $0.blocked == nil } ?? (h.stoppable == true && !unchecked.contains(h.name))
         return RunningRow(
             hold: h, command: SafeText.display(split.command), repo: split.repo.map(SafeText.display), label: SafeText.display(h.label),
             color: color(h.label), progress: typical > 0 ? min(1, h.heldForS / Double(typical)) : nil,
@@ -281,8 +314,9 @@ extension Store {
             spark: points.count >= 2 ? points.map { Double($0.footprintMiB) / top } : [],
             peakIndex: points.count >= 2 ? points.lastIndex { $0.footprintMiB == peak } : nil,
             stoppable: stoppable,
-            quiet: Words.quietLine(container: h.container == true, processChecked: !unchecked.contains(h.name)),
-            queued: "first queued \(RunTimer.text(startNS: h.arrivalNS, now: now)) ago", menu: menu(h, reserve, stoppable: stoppable))
+            quiet: remote?.blocked ?? Words.quietLine(container: h.container == true, processChecked: !unchecked.contains(h.name)),
+            queued: "first queued \(RunTimer.text(startNS: h.arrivalNS, now: now)) ago",
+            menu: remote?.blocked != nil ? [] : menu(h, reserve, stoppable: stoppable), host: remote?.host)
     }
 
     /// The reserve's items where the hold may be trimmed (`ReserveField` says which), the marks,
@@ -299,7 +333,7 @@ extension Store {
 
     private func waitingRow(
         _ t: StatusDocument.Ticket, at i: Int, of all: [StatusDocument.Ticket], doc: StatusDocument,
-        quiet: (chip: String, right: String)?, recordOff: Bool
+        quiet: (chip: String, right: String)?, recordOff: Bool, _ remote: Remote?
     ) -> WaitingRow {
         let attempt = recordOff ? nil : t.name.flatMap { runs(ticketName: $0) }
         let chip = WaitingRow.chip(attempt?.waiting, needMiB: t.needMiB, realMemory: attempt?.realMemory ?? false,
@@ -316,16 +350,18 @@ extension Store {
         let split = LabelSplit(t.label)
         let requested = doc.cancelRequests.contains(t.id)
         let unanswered = !starting.contains(t.id) && doc.startRequests.contains { $0.ticket == t.id && $0.unanswered }
+        let acting = remote?.machine.acting.flatMap { $0.action.ids.first?.description == t.id ? $0.words : nil }
+        let open = !requested && remote?.blocked == nil
         let marks: [(text: String, tone: ReasonTone)] = (t.quiet ? [("quiet", .mint)] : []) + (t.noStop ? [("do not stop", .gray)] : [])
-        let moves: [RowItem] = requested ? [] : (i > 0 ? [.moveFront, .moveUp] : []) + (i < all.count - 1 ? [.moveDown, .moveBack] : []) + [.startNow]
+        let moves: [RowItem] = !open ? [] : (i > 0 ? [.moveFront, .moveUp] : []) + (i < all.count - 1 ? [.moveDown, .moveBack] : []) + [.startNow]
         return WaitingRow(
             ticket: t, position: i + 1, command: SafeText.display(split.command), repo: split.repo.map(SafeText.display),
             label: SafeText.display(t.label), color: color(t.label), chip: chip, marks: marks,
             waited: "waited \(Formatting.duration(t.waitedS))", trailing: trailing,
-            state: requested ? "Cancel requested" : moving?.id == t.id ? "Moving…" : starting.contains(t.id) ? "Starting…" : nil,
+            state: acting ?? (requested ? "Cancel requested" : remote != nil ? nil : moving?.id == t.id ? "Moving…" : starting.contains(t.id) ? "Starting…" : nil),
             note: unanswered ? "\(SafeText.display(split.command))'s run does not answer: it is stopped, stalled, or an older coreslot"
                 : t.quiet ? "when it starts, the others wait" : nil,
-            movable: !requested, menu: moves + [.quiet(t.quiet), .noStop(t.noStop)] + (requested ? [] : [.cancel]))
+            movable: open, menu: remote?.blocked != nil ? [] : moves + [.quiet(t.quiet), .noStop(t.noStop)] + (requested ? [] : [.cancel]), host: remote?.host)
     }
 
     private func runs(ticketName: String) -> Runs.Attempt? { record.runs.waiting(ticketName: ticketName) }

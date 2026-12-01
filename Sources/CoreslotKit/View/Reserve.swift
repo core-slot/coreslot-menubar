@@ -13,7 +13,7 @@ package struct ReserveField: Sendable, Equatable {
     /// Exactly the need asked; the last step up lands on it.
     package let upperMiB: Int64
     /// Not container work, reserving something, a body that parsed, and room above the floor.
-    package let offered: Bool
+    package var offered: Bool
     /// "check uses all it asked for", where that alone keeps the field from being offered.
     package let usesAll: String?
     private let command: String

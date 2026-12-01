@@ -10,6 +10,10 @@ struct WatchLine: Equatable {
     let enforcing: Bool?
     /// A switch was asked for and no reading has followed yet.
     let switching: Bool
+    /// The machine it is of; nil for this Mac.
+    var host: String?
+    /// Another action runs on that machine, or its reading is old: the switch waits.
+    var blocked = false
 }
 
 /// A `coreslot watch` asked for, until the reading after it.
@@ -19,7 +23,7 @@ struct WatchAsk: Equatable {
 }
 
 extension Store {
-    func watchLine(_ doc: StatusDocument) -> WatchLine {
+    func watchLine(_ doc: StatusDocument, _ remote: Remote? = nil) -> WatchLine {
         let w = doc.watch
         let victim = doc.holds.first { !w.nextVictim.isEmpty && $0.name == w.nextVictim }
         let named = victim.map { SafeText.display(LabelSplit($0.label).command) + " (\(Formatting.gib($0.needMiB)))" }
@@ -41,19 +45,21 @@ extension Store {
             ]
             (title, text) = words[w.reason].map { ("Protecting when needed.", $0) } ?? ("Not protecting:", SafeText.display(w.reason))
         }
-        return WatchLine(title: title, text: text, enforcing: w.mode.map { $0 == "enforce" }, switching: watchAsked != nil)
+        let switching = remote.map { if case .watch = $0.machine.acting?.action { true } else { false } } ?? (watchAsked != nil)
+        return WatchLine(title: title, text: text, enforcing: w.mode.map { $0 == "enforce" }, switching: switching,
+                         host: remote?.host, blocked: remote?.blocked != nil)
     }
 
     /// `coreslot watch enforce|observe`. Asked first when turning it off, and when turning it on
     /// at red with a job to stop; `beforeAsking` closes the popover for the alert. The switch is
     /// disabled until the reading after the call; a failure is said under the lists.
-    func setWatch(enforce: Bool, beforeAsking: () -> Void = {}) async {
-        guard let doc = document, watchAsked == nil else { return }
+    func setWatch(enforce: Bool, host: String? = nil, beforeAsking: () -> Void = {}) async {
+        guard let doc = document(on: host), host != nil || watchAsked == nil else { return }
         let victim = doc.holds.first { !doc.watch.nextVictim.isEmpty && $0.name == doc.watch.nextVictim }
         let question: (String, String, String)? = if !enforce {
-            ("Stop protecting the Mac?", "coreslot keeps watching and logs what it would stop, but stops nothing, so memory may run out.", "Watch only")
+            ("Stop protecting \(host.map(SafeText.display) ?? "the Mac")?", "coreslot keeps watching and logs what it would stop, but stops nothing, so memory may run out.", "Watch only")
         } else if ["red", "floor"].contains(doc.watch.level), let victim {
-            ("Allow stopping now?", "Memory is very tight: \(SafeText.display(LabelSplit(victim.label).command)) may be stopped at the watchdog's next round.", "Allow")
+            ("Allow stopping now\(AlertText.on(host))?", "Memory is very tight: \(SafeText.display(LabelSplit(victim.label).command)) may be stopped at the watchdog's next round.", "Allow")
         } else {
             nil
         }
@@ -61,6 +67,7 @@ extension Store {
             beforeAsking()
             guard ask(title, message, confirm) else { return }
         }
+        if let host { return await hostReader.act(.watch(enforce: enforce), on: host) }
         watchAsked = WatchAsk(enforce: enforce)
         await act(.watch(enforce: enforce)) { _ in watchAsked?.sent = true }
     }
@@ -78,9 +85,9 @@ struct WatchLineView: View {
             if let on = line.enforcing {
                 if line.switching { ProgressView().controlSize(.mini) }
                 Toggle("Allowed to stop", isOn: Binding(get: { on }, set: { new in
-                    Task { await store.setWatch(enforce: new) { dismiss() } }
+                    Task { await store.setWatch(enforce: new, host: line.host) { dismiss() } }
                 }))
-                .toggleStyle(.switch).controlSize(.mini).font(.caption).disabled(line.switching).fixedSize()
+                .toggleStyle(.switch).controlSize(.mini).font(.caption).disabled(line.switching || line.blocked).fixedSize()
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)

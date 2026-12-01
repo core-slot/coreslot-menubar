@@ -17,6 +17,8 @@ struct ReserveEdit: Equatable {
     var mib: Int64
     var text: String
     var message: String?
+    /// The machine of the hold; nil for this Mac.
+    var host: String?
 }
 
 /// A `coreslot move` sent, until the reading after it.
@@ -71,8 +73,9 @@ enum RowItem: Hashable {
 extension Store {
     /// `coreslot trim <id> --to <mib>M`. The row shows the value until a reading shows it as the
     /// hold's target, or the hold ends; a failure returns the row to what `status` says.
-    func setReserve(_ h: StatusDocument.Hold, mib: Int64) async {
+    func setReserve(_ h: StatusDocument.Hold, mib: Int64, host: String? = nil) async {
         guard let id = CoreslotID(h.id) else { return }
+        if let host { return await hostReader.act(.trimTo(id, mib: mib), on: host) }
         reserves[h.name] = ReserveAsk(mib: mib, phase: .sending)
         await act(.trimTo(id, mib: mib), tooOld: ReserveField.tooOld(host: nil)) { outcome in
             // A reading may have settled it already: the optional chain then changes nothing.
@@ -81,15 +84,17 @@ extension Store {
     }
 
     /// Plain `coreslot trim <id>`: the reservation follows what the job uses.
-    func followUse(_ h: StatusDocument.Hold) async {
+    func followUse(_ h: StatusDocument.Hold, host: String? = nil) async {
         guard let id = CoreslotID(h.id) else { return }
+        if let host { return await hostReader.act(.trim(id), on: host) }
         reserves[h.name] = nil
         await act(.trim(id))
     }
 
     /// `coreslot quiet|no-stop <id> [--off]`; no confirmation, as unmarking is one more click.
-    func mark(quiet: Bool, id: String, on: Bool) async {
+    func mark(quiet: Bool, id: String, on: Bool, host: String? = nil) async {
         guard let id = CoreslotID(id) else { return }
+        if let host { return await hostReader.act(.mark(quiet: quiet, id, on: on), on: host) }
         await act(.mark(quiet: quiet, id, on: on))
     }
 
@@ -104,8 +109,9 @@ extension Store {
 
     /// `coreslot move`; no confirmation, as another move undoes it. The row stays where it was
     /// dropped, "Moving…", until the reading after the call.
-    func move(_ t: StatusDocument.Ticket, to place: Place) async {
+    func move(_ t: StatusDocument.Ticket, to place: Place, host: String? = nil) async {
         guard let id = CoreslotID(t.id) else { return }
+        if let host { return await hostReader.act(.move(id, place), on: host) }
         moving = Move(id: t.id, place: place)
         await act(.move(id, place)) { outcome in
             if outcome == .done { moving?.sent = true } else { moving = nil }
@@ -115,13 +121,14 @@ extension Store {
     /// `coreslot start`, asked first only when `StartNowAlert` says so; `beforeAsking` closes the popover
     /// for the alert. The row reads "Starting…" until its ticket leaves the queue or its start
     /// request goes unanswered.
-    func startNow(_ t: StatusDocument.Ticket, beforeAsking: () -> Void = {}) async {
-        guard let id = CoreslotID(t.id), let doc = document else { return }
+    func startNow(_ t: StatusDocument.Ticket, host: String? = nil, beforeAsking: () -> Void = {}) async {
+        guard let id = CoreslotID(t.id), let doc = document(on: host) else { return }
         if StartNowAlert.needed(t, mem: doc.mem, watch: doc.watch) {
             beforeAsking()
-            let alert = StartNowAlert.alert(t, mem: doc.mem, holds: doc.holds)
+            let alert = StartNowAlert.alert(t, mem: doc.mem, holds: doc.holds, host: host)
             guard ask(alert.title, alert.message, alert.confirm) else { return }
         }
+        if let host { return await hostReader.act(.start(id), on: host) }
         starting.insert(t.id)
         await act(.start(id)) { if $0 != .done { starting.remove(t.id) } }
     }
@@ -151,18 +158,18 @@ extension Store {
                 }
             }
         }
-        if let e = editing, !doc.holds.contains(where: { $0.name == e.name }) { editing = nil }
+        if let e = editing, e.host == nil, !doc.holds.contains(where: { $0.name == e.name }) { editing = nil }
     }
 
-    func openReserve(_ h: StatusDocument.Hold) {
+    func openReserve(_ h: StatusDocument.Hold, host: String? = nil) {
         let mib = ReserveField(h).clamp(h.targetMiB ?? h.needMiB).mib
-        editing = ReserveEdit(name: h.name, mib: mib, text: Formatting.gibNumber(mib))
+        editing = ReserveEdit(name: h.name, mib: mib, text: Formatting.gibNumber(mib), host: host)
     }
 
     func stepReserve(_ h: StatusDocument.Hold, up: Bool) {
         guard let e = editing, e.name == h.name else { return }
         let mib = ReserveField(h).step(e.text == Formatting.gibNumber(e.mib) ? e.mib : typed(e.text) ?? e.mib, up: up)
-        editing = ReserveEdit(name: h.name, mib: mib, text: Formatting.gibNumber(mib))
+        editing = ReserveEdit(name: h.name, mib: mib, text: Formatting.gibNumber(mib), host: e.host)
     }
 
     /// Return: a value out of range is brought in with the reason for 5 s and sent at the next
@@ -176,9 +183,9 @@ extension Store {
         let (mib, message) = ReserveField(h).clamp(asked)
         guard let message else {
             editing = nil
-            return await setReserve(h, mib: mib)
+            return await setReserve(h, mib: mib, host: e.host)
         }
-        editing = ReserveEdit(name: h.name, mib: mib, text: Formatting.gibNumber(mib), message: message)
+        editing = ReserveEdit(name: h.name, mib: mib, text: Formatting.gibNumber(mib), message: message, host: e.host)
         Task {
             try? await Task.sleep(for: .seconds(5))
             if editing?.message == message { editing?.message = nil }

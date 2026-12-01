@@ -41,7 +41,7 @@ struct MemorySection: View {
                             Color.clear.contentShape(Rectangle()).onTapGesture { p in
                                 switch Self.kind(at: p.x / max(1, g.size.width), segments) {
                                 case .used?, .reserved?, .hold?, .holdReserved?: toggle(.byJob)
-                                case .outside?: toggle(.outside)
+                                case .outside? where model.outsideList: toggle(.outside)
                                 case .docker?: showDocker()
                                 default: break
                                 }
@@ -58,7 +58,7 @@ struct MemorySection: View {
                             Button { toggle(.byJob) } label: { swatch }
                                 .buttonStyle(.plain)
                                 .accessibilityHint(byJob ? "Hides each job's part" : "Shows each job's part")
-                        } else if item.kind == .outside {
+                        } else if item.kind == .outside, model.outsideList {
                             Button { toggle(.outside) } label: { swatch }
                                 .buttonStyle(.plain)
                                 .accessibilityHint(open == .outside ? "Hides what it is made of" : "Shows what it is made of")

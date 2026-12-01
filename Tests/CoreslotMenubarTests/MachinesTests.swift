@@ -161,3 +161,95 @@ private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot
         #expect(store.hostReader.machines["test-host"]?.state.document?.holds.count == 3)
     }
 }
+
+@MainActor @Suite struct RemoteActionTests {
+    /// A store whose `test-host` was read once.
+    private func read(_ rig: Rig) async -> (Store, StatusDocument) {
+        let store = rig.store()
+        await store.hostReader.readAll()
+        return (store, store.document(on: "test-host")!)
+    }
+
+    private func detail(_ store: Store) -> PopoverModel.Live? {
+        if case .live(let l) = store.popover(host: "test-host").body { l } else { nil }
+    }
+
+    // Through the confirmation naming the host, one `ssh` call whose remote string is the PATH
+    // line and `cancel <id>`, the one spelling here and there. Mutation: drop the fake's
+    // variables from `env -i`; nothing reaches the log, red. Mutation: v1's `cancel -- <id>`; red.
+    @Test func aCancelOnTestHostReachesItsCoreslot() async throws {
+        let rig = try Rig()
+        let (store, doc) = await read(rig)
+        var asked: [String] = []
+        store.ask = { title, _, _ in asked.append(title); return true }
+        let t = doc.tickets[0]
+        store.askToCancel(t, host: "test-host")
+        await waitFor("the cancel") { !rig.coreslotCalls.isEmpty }
+        #expect(asked == ["Withdraw the request for \(t.label) on test-host?"])
+        #expect(rig.coreslotCalls == ["cancel \(t.id)"])
+        #expect(rig.sshCalls[1].last == remote + " cancel \(t.id)")
+    }
+
+    // `ssh` dies after the command went: "may have happened", the host read again, nothing sent
+    // twice. Mutation: retry on noAnswer (`perform` again in `act`); two cancels, red.
+    @Test func testNoAnswerRereadsAndNeverRetries() async throws {
+        let rig = try Rig()
+        let (store, doc) = await read(rig)
+        rig.mode("drop")
+        await store.hostReader.act(.cancel(CoreslotID(doc.tickets[0].id)!), on: "test-host")
+        #expect(detail(store)?.failure == "No answer from test-host: the cancel may have happened. Checking…")
+        await waitFor("the read after it") { rig.sshCalls.count == 3 }
+        #expect(rig.sshCalls[2].last == remote + " status --json")
+        #expect(rig.coreslotCalls == ["cancel \(doc.tickets[0].id)"])
+    }
+
+    // While one runs, the host's other actions wait. Mutation: let `blocked` ignore an action in
+    // flight; the mark is sent too, red.
+    @Test func aSecondActionWaitsWhileOneRuns() async throws {
+        let rig = try Rig()
+        let (store, doc) = await read(rig)
+        rig.mode("slow")
+        let (a, b) = (CoreslotID(doc.tickets[0].id)!, CoreslotID(doc.tickets[1].id)!)
+        let first = Task { await store.hostReader.act(.cancel(a), on: "test-host") }
+        await waitFor("the cancel in flight") { store.hostReader.machines["test-host"]?.acting != nil }
+        let live = try #require(detail(store))
+        #expect(live.waiting[0].state == "Cancelling on test-host…" && live.waiting.allSatisfy { $0.menu.isEmpty && !$0.movable })
+        #expect(live.running.allSatisfy { $0.menu.isEmpty && !$0.stoppable && $0.quiet == "waiting for test-host" } && live.watch.blocked)
+        await store.hostReader.act(.mark(quiet: true, b, on: true), on: "test-host")
+        await first.value
+        #expect(rig.coreslotCalls == ["cancel \(a)"])
+    }
+
+    // Mutation: a 10 min staleness gate; the minute-old reading still acts, red.
+    @Test func aReadingOlderThan60sDisablesActions() async throws {
+        let rig = try Rig()
+        let (store, doc) = await read(rig)
+        rig.advance(61)
+        #expect(store.hostReader.blocked("test-host") == "data from 1 min ago")
+        #expect(detail(store)?.running.allSatisfy { $0.menu.isEmpty && !$0.reserve.offered } == true)
+        await store.hostReader.act(.stop(CoreslotID(doc.holds[0].id)!), on: "test-host")
+        #expect(rig.coreslotCalls.isEmpty && rig.sshCalls.count == 1)
+    }
+
+    // An older coreslot there answers 64. Mutation: end the stop's words as the others' ("update
+    // it"); red.
+    @Test func exit64SaysUpdateItOrStopItThere() async throws {
+        let rig = try Rig()
+        let (store, doc) = await read(rig)
+        rig.exit(64)
+        let hold = CoreslotID(doc.holds[0].id)!
+        await store.hostReader.act(.trimTo(hold, mib: 1024), on: "test-host")
+        #expect(detail(store)?.failure == "coreslot on test-host does not know this action: update it (coreslot: fake exit 64)")
+        await store.hostReader.act(.stop(hold), on: "test-host")
+        #expect(detail(store)?.failure == "coreslot on test-host does not know this action: stop it on test-host (coreslot: fake exit 64)")
+    }
+
+    // Ids come from that host's last document only. Mutation: skip the id check; the cancel of a
+    // ticket the host never listed is sent, red.
+    @Test func anIDNotInTheHostsLastDocumentIsNotSent() async throws {
+        let rig = try Rig()
+        let (store, _) = await read(rig)
+        await store.hostReader.act(.cancel(CoreslotID("01794600000000000000-0000099999-000001")!), on: "test-host")
+        #expect(rig.coreslotCalls.isEmpty && rig.sshCalls.count == 1)
+    }
+}

@@ -8,9 +8,10 @@ package enum CancelOutcome: Sendable, Equatable {
     case failed(Problem)
 }
 
-/// `coreslot cancel -- <id>`: the `--` keeps an id from the state directory from reading as a flag.
-package func cancel(ticketID: String, using binary: CoreslotBinary, runner: Runner) async -> CancelOutcome {
-    let r = await runner.run(binary.url, ["cancel", "--", ticketID], environment: nil, timeout: .seconds(5))
+/// `coreslot cancel <id>`, built by `CoreslotAction` here as on another machine: an id of the
+/// grammar never reads as a flag.
+package func cancel(_ id: CoreslotID, using binary: CoreslotBinary, runner: Runner) async -> CancelOutcome {
+    let r = await runner.run(binary.url, CoreslotAction.cancel(id).argv, environment: nil, timeout: .seconds(5))
     if r.timedOut { return .failed(.timedOut) }
     switch r.exitCode {
     case 0: return .requested

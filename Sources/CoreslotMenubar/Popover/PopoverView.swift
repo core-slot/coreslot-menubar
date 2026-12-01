@@ -19,9 +19,12 @@ struct PopoverView: View {
     @State private var dockerLit = false
 
     var body: some View {
-        let model = store.popover
+        // Another machine's detail while it is in Settings; this Mac's otherwise.
+        let host = store.shownHost.flatMap { store.hostReader.machines[$0] == nil ? nil : $0 }
+        let model = host.map(store.popover(host:)) ?? store.popover
         VStack(alignment: .leading, spacing: 0) {
-            HeaderView(model: model, openTimeline: openTimeline)
+            HeaderView(model: model, openTimeline: openTimeline, host: host) { store.shownHost = nil }
+            if let host { HostLine(store: store, host: host) }
             switch model.body {
             case .reading:
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(20)
@@ -42,19 +45,46 @@ struct PopoverView: View {
                 WatchLineView(line: live.watch, store: store)
                 Divider()
                 ListsSection(store: store, live: live)
-                Divider()
-                let docker = DockerModel(store.dockerShown)
-                if !docker.isEmpty {
-                    DockerSection(model: docker, highlighted: dockerLit)
-                    Divider()
-                }
-                RecentStrip(model: live.strip)
-                Divider()
-                MachinesSection(store: store)
-                FooterView(totals: live.totals, openTimeline: openTimeline)
+                if host == nil { here(live) }
             }
         }
         .frame(width: 400)
+    }
+
+    /// This Mac's alone: Docker, the last 30 minutes, the machines, the footer.
+    @ViewBuilder private func here(_ live: PopoverModel.Live) -> some View {
+        Divider()
+        let docker = DockerModel(store.dockerShown)
+        if !docker.isEmpty {
+            DockerSection(model: docker, highlighted: dockerLit)
+            Divider()
+        }
+        RecentStrip(model: live.strip)
+        Divider()
+        MachinesSection(store: store)
+        FooterView(totals: live.totals, openTimeline: openTimeline)
+    }
+}
+
+/// Another machine's line under the header: the action running there, or why its actions wait,
+/// with a way to read it now.
+private struct HostLine: View {
+    let store: Store
+    let host: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let words = store.hostReader.machines[host]?.acting?.words {
+                ProgressView().controlSize(.mini)
+                Text(words)
+            } else if let blocked = store.hostReader.blocked(host) {
+                Text(blocked)
+                Spacer()
+                Button("Refresh") { store.hostReader.read(host) }.controlSize(.small)
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .padding(.horizontal, 14).padding(.bottom, 6)
     }
 }
 
