@@ -57,6 +57,15 @@ final class Store {
     /// Chosen in Settings, for development: a state directory of its own, passed to every
     /// `coreslot` the app runs as `CORESLOT_STATE_DIR`.
     private(set) var chosenStateDir: URL?
+    /// Reserves asked with `trim --to` that no reading shows yet, by hold name; only the actions
+    /// and the readings change them.
+    var reserves: [String: ReserveAsk] = [:]
+    /// The reserve field open on a row; at most one is.
+    var editing: ReserveEdit?
+    /// Why the last action failed, said under the lists until `until`.
+    var failure: (text: String, until: Date)?
+    /// Asks before an action: a standard alert; a test answers instead.
+    @ObservationIgnored var ask: @MainActor (_ title: String, _ message: String, _ confirm: String) -> Bool = Confirm.ask
 
     @ObservationIgnored let feed: Feed
     @ObservationIgnored private let reader = RecordReader()
@@ -207,6 +216,33 @@ final class Store {
         }
     }
 
+    /// Runs `action` with the `coreslot` in use; `then` sees how it ended before the next reading
+    /// is asked for. A failure is said under the lists for 10 s, escaped; a 64 or 70 in the words
+    /// `tooOld`. An answer that comes after a new choice in Settings is dropped.
+    func act(_ action: CoreslotAction, tooOld: String = "coreslot on this Mac is too old for this: update it",
+             then: (ActionOutcome) -> Void = { _ in }) async {
+        let (generation, what) = (generation, action.argv.joined(separator: " "))
+        guard let binary else { return fail(what, "coreslot was not found") }
+        let outcome = await perform(action, via: .local(binary.url), runner: runner)
+        guard generation == self.generation else { return }
+        then(outcome)
+        switch outcome {
+        case .done: Log.actions.say("\(what): done")
+        case .refused(let line): fail(what, line.isEmpty ? "coreslot refused" : SafeText.display(line))
+        case .tooOld: fail(what, tooOld)
+        case .noAnswer: fail(what, "coreslot did not answer in time; it may have acted")
+        case .notFound: fail(what, "coreslot was not found")
+        case .unreachable(let line): fail(what, SafeText.display(line))
+        case .authNeeded: fail(what, "ssh asks for a password or a host key")
+        }
+        await source?.readNow()
+    }
+
+    private func fail(_ what: String, _ text: String) {
+        failure = (text, now.addingTimeInterval(10))
+        Log.actions.say("\(what): \(text)", failure: true)
+    }
+
     /// The one polling loop; a new choice in Settings cancels it from outside and starts another.
     private func run(_ generation: Int) async {
         let source = newSource()
@@ -241,6 +277,7 @@ final class Store {
     func ingest(_ r: StatusReading) async {
         let at = feed.clock()
         (reading, readAt) = (r, at)
+        settle(document)
         transitions.reading(r).forEach(Log.status.say)
         let doc = document
         holdLiveSince = doc?.holds.isEmpty == false ? holdLiveSince ?? at : nil

@@ -31,6 +31,8 @@ enum Present {
         var readable = true
         /// Two hours of made-up record before the queue's moment, for the timeline's look.
         var night = false
+        /// What the app was doing when the popover is shown: actions pending, a field open.
+        var seed: (@MainActor @Sendable (Store) -> Void)?
 
         /// The 0.7.0 document is the queue fixture with keys removed; its record is the queue's.
         var telemetry: String { fixture == "0.7.0" ? "queue" : fixture }
@@ -100,6 +102,14 @@ enum Present {
         } }),
         .init(name: "night", night: true),
         .init(name: "record-off-night", record: .looksOff, night: true),
+        .init(name: "busy", fixture: "v2-busy"),
+        .init(name: "reserve-states", fixture: "v2-busy", seed: { s in
+            guard let holds = s.document?.holds, holds.count == 3 else { return }
+            let clamped = ReserveField(holds[1]).clamp(256)
+            s.editing = ReserveEdit(name: holds[1].name, mib: clamped.mib, text: Formatting.gibNumber(clamped.mib), message: clamped.message)
+            s.reserves = [holds[0].name: ReserveAsk(mib: 4096, phase: .notTaken), holds[2].name: ReserveAsk(mib: 5632, phase: .sending)]
+            s.failure = (ReserveField.tooOld(host: nil), s.now.addingTimeInterval(3600))
+        }),
     ]
 
     /// The confirmations and a refusal, over the queue fixture. An alert draws only while it runs
@@ -161,9 +171,11 @@ enum Present {
                     show(TimelineView(store: store, range: range, end: end).frame(width: 980, height: 760), kind: "timeline", name: name, at: i)
                     continue
                 }
-                let store = Store(feed: feed(variants.first { $0.name == name }!, fixtures: fixtures, live: false))
+                let variant = variants.first { $0.name == name }!
+                let store = Store(feed: feed(variant, fixtures: fixtures, live: false))
                 store.setVisible(.popover, true)
                 await store.readOnce()
+                variant.seed?(store)
                 show(PopoverView(store: store, openTimeline: {}).environment(\.revealsRowActions, true), kind: "popover", name: name, at: i)
             }
             try? await Task.sleep(for: .milliseconds(500))

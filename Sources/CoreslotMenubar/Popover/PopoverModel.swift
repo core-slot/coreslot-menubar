@@ -21,6 +21,8 @@ struct PopoverModel {
         let recordNote: String?
         let strip: RunStrip
         let totals: String?
+        /// Why the last action failed, escaped, for 10 s.
+        let failure: String?
     }
 
     let level: String?
@@ -61,16 +63,35 @@ struct MemoryModel {
 struct RunningRow: Identifiable {
     var id: String { hold.name }
     let hold: StatusDocument.Hold
+    /// The label split and escaped: the command first, the repository in grey; the whole label
+    /// for hover and accessibility.
+    let command: String
+    let repo: String?
     let label: String
     let color: Int
     /// Elapsed against the typical run time, 0 to 1; nil without a typical run time.
     let progress: Double?
-    let figures: String
+    let badges: Badges
+    let figures: Figures
+    let reserve: ReserveField
+    /// A reserve sent and not shown yet: "→ 6.0 GiB" with a spinner while it may still be taken.
+    let pending: (text: String, spinner: Bool)?
     /// The footprint over the hold's recent past, 0 to 1 of its peak; empty below two points.
     let spark: [Double]
     let peakIndex: Int?
     let stoppable: Bool
     let quiet: String
+    /// "first queued 14m ago": a restarted run's timer starts again, its arrival does not.
+    let queued: String
+    let menu: [RowItem]
+
+    /// The timer for VoiceOver: "3 minutes", "1 hour 5 minutes".
+    static func spoken(_ s: Int64) -> String {
+        let unit = { (n: Int64, word: String) in "\(n) \(word)\(n == 1 ? "" : "s")" }
+        if s < 60 { return unit(s, "second") }
+        if s < 3600 { return unit(s / 60, "minute") }
+        return unit(s / 3600, "hour") + (s / 60 % 60 > 0 ? " " + unit(s / 60 % 60, "minute") : "")
+    }
 }
 
 struct WaitingRow: Identifiable {
@@ -133,9 +154,10 @@ extension Store {
                 : "Last 24 h: \(r.runs) \(r.runs == 1 ? "run" : "runs") · median wait \(Formatting.duration(r.medianWaitS)) · longest \(Formatting.duration(r.longestWaitS))"
         }
         return PopoverModel.Live(
-            memory: memory(doc), running: doc.holds.map(runningRow), waiting: rows,
+            memory: memory(doc), running: doc.holds.map { runningRow($0, watch: doc.watch) }, waiting: rows,
             recordNote: off && !rows.isEmpty ? "coreslot's local record looks off, so no reasons or usual times are shown." : nil,
-            strip: strip(doc, recordOff: off), totals: totals)
+            strip: strip(doc, recordOff: off), totals: totals,
+            failure: failure.flatMap { now < $0.until ? $0.text : nil })
     }
 
     private func memory(_ doc: StatusDocument) -> MemoryModel {
@@ -181,21 +203,37 @@ extension Store {
         return m
     }
 
-    private func runningRow(_ h: StatusDocument.Hold) -> RunningRow {
+    private func runningRow(_ h: StatusDocument.Hold, watch: StatusDocument.Watch) -> RunningRow {
         let typical = h.typicalS ?? 0
         let points = record.tracks.points(h.name)
         let peak = record.tracks.peak(h.name)
-        var figures = "now \(Formatting.size(h.footprintMiB))"
-        if let peak { figures += " · peak \(Formatting.size(peak))" }
-        figures += " · reserved \(Formatting.size(h.needMiB))"
         let top = Double(max(1, peak ?? 0))
+        let (split, reserve) = (LabelSplit(h.label), ReserveField(h))
+        let pending = reserves[h.name].map { ask in
+            ask.phase == .notTaken ? (ReserveField.pending(ask.mib) + " " + ReserveField.notTakenYet, false) : (ReserveField.pending(ask.mib), true)
+        }
+        let stoppable = h.stoppable == true && !unchecked.contains(h.name)
         return RunningRow(
-            hold: h, label: SafeText.display(h.label), color: color(h.label),
-            progress: typical > 0 ? min(1, h.heldForS / Double(typical)) : nil, figures: figures,
+            hold: h, command: SafeText.display(split.command), repo: split.repo.map(SafeText.display), label: SafeText.display(h.label),
+            color: color(h.label), progress: typical > 0 ? min(1, h.heldForS / Double(typical)) : nil,
+            badges: Badges(h, watch: watch), figures: Figures(h, peakMiB: peak), reserve: reserve, pending: pending,
             spark: points.count >= 2 ? points.map { Double($0.footprintMiB) / top } : [],
             peakIndex: points.count >= 2 ? points.lastIndex { $0.footprintMiB == peak } : nil,
-            stoppable: h.stoppable == true && !unchecked.contains(h.name),
-            quiet: Words.quietLine(container: h.container == true, processChecked: !unchecked.contains(h.name)))
+            stoppable: stoppable,
+            quiet: Words.quietLine(container: h.container == true, processChecked: !unchecked.contains(h.name)),
+            queued: "first queued \(RunTimer.text(startNS: h.arrivalNS, now: now)) ago", menu: menu(h, reserve, stoppable: stoppable))
+    }
+
+    /// The reserve's items where the hold may be trimmed (`ReserveField` says which), the marks,
+    /// and v1's stop.
+    private func menu(_ h: StatusDocument.Hold, _ reserve: ReserveField, stoppable: Bool) -> [RowItem] {
+        let trimmable = reserve.offered || reserve.usesAll != nil
+        let below = h.needMiB < h.askedMiB || (h.targetMiB ?? h.askedMiB) < h.askedMiB
+        return [
+            reserve.offered ? .setReserve : nil, trimmable && below ? .backToAsked : nil,
+            trimmable && !(h.trimmed && h.targetMiB == nil) ? .followUse : nil,
+            .quiet(h.quiet), .noStop(h.noStop), stoppable ? .stop : nil,
+        ].compactMap { $0 }
     }
 
     private func waitingRow(_ t: StatusDocument.Ticket, requested: Bool, recordOff: Bool) -> WaitingRow {

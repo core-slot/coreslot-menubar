@@ -18,7 +18,7 @@ struct ListsSection: View {
             if !live.running.isEmpty {
                 SectionTitle(text: "Running", count: live.running.count)
                 Rows(items: live.running, visible: 4, height: Self.runningHeight) { row in
-                    RunningRowView(row: row) { dismiss(); store.askToStop(row.hold) }
+                    RunningRowView(row: row, store: store) { dismiss(); store.askToStop(row.hold) }
                 }
             }
             if !live.waiting.isEmpty {
@@ -32,6 +32,11 @@ struct ListsSection: View {
                         .padding(.horizontal, 14).padding(.bottom, 8)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if let failure = live.failure {
+                Label(failure, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -62,7 +67,7 @@ private struct Rows<Item: Identifiable, Row: View>: View {
         let list = VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                 if i > 0 { Divider().padding(.leading, 14) }
-                row(item).frame(height: height)
+                row(item).frame(minHeight: height)
             }
         }
         if items.count > visible {
@@ -74,7 +79,7 @@ private struct Rows<Item: Identifiable, Row: View>: View {
     }
 }
 
-private struct RowAction: View {
+struct RowAction: View {
     let title: String
     let symbol: String
     let action: () -> Void
@@ -82,48 +87,6 @@ private struct RowAction: View {
     var body: some View {
         Button(action: action) { Label(title, systemImage: symbol) }
             .controlSize(.small)
-    }
-}
-
-struct RunningRowView: View {
-    let row: RunningRow
-    let stop: () -> Void
-    @State private var hovering = false
-    @Environment(\.revealsRowActions) private var reveal
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Circle().fill(Palette.label(row.color)).frame(width: 7, height: 7)
-                Text(row.label).lineLimit(1).truncationMode(.middle)
-                if row.hold.container == true {
-                    Text("container").font(.caption2).foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
-                        .overlay(Capsule().strokeBorder(.secondary.opacity(0.6), lineWidth: 0.5))
-                }
-                Spacer(minLength: 6)
-                if hovering || reveal {
-                    if row.stoppable {
-                        RowAction(title: "Stop", symbol: "stop.circle", action: stop)
-                    } else {
-                        Text(row.quiet).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
-                Text(Formatting.timeLeft(row.hold.leftS)).font(.callout).monospacedDigit().lineLimit(1).layoutPriority(1)
-            }
-            if let progress = row.progress {
-                ProgressBar(fraction: progress, color: Palette.label(row.color)).frame(height: 3)
-            }
-            HStack(spacing: 8) {
-                Text(row.figures).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-                Spacer(minLength: 6)
-                Sparkline(values: row.spark, peak: row.peakIndex, color: Palette.label(row.color)).frame(width: 64, height: 14)
-            }
-        }
-        .padding(.horizontal, 14)
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .rowAction("Stop", row.stoppable ? stop : nil)
     }
 }
 
@@ -169,7 +132,7 @@ extension View {
 }
 
 /// The footprint over the hold's recent past, with its peak marked.
-private struct Sparkline: View {
+struct Sparkline: View {
     let values: [Double]
     let peak: Int?
     let color: Color
@@ -193,7 +156,7 @@ private struct Sparkline: View {
 }
 
 /// Elapsed against the typical run time, thin, in the label's colour.
-private struct ProgressBar: View {
+struct ProgressBar: View {
     let fraction: Double
     let color: Color
 
