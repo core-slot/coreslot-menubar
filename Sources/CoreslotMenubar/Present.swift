@@ -116,7 +116,7 @@ enum Present {
             let clamped = ReserveField(holds[1]).clamp(256)
             s.editing = ReserveEdit(name: holds[1].name, mib: clamped.mib, text: Formatting.gibNumber(clamped.mib), message: clamped.message)
             s.reserves = [holds[0].name: ReserveAsk(mib: 4096, phase: .notTaken), holds[2].name: ReserveAsk(mib: 5632, phase: .sending)]
-            s.failure = (ReserveField.tooOld(host: nil), s.now.addingTimeInterval(3600))
+            s.failure = (ReserveField.tooOld, s.now.addingTimeInterval(3600))
         }),
         // No quiet job, so each ticket's own reason shows; web@app dragged over the gap above api:build.
         .init(name: "queue-v2", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = false } }, seed: { s in

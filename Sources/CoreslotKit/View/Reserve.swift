@@ -47,8 +47,6 @@ package struct ReserveField: Sendable, Equatable {
     /// After `trim --to` exits 0 without its run's answer.
     package static let notTakenYet = "sent, not taken yet"
 
-    /// A coreslot that does not know `--to` (exit 64); `host` nil for this Mac.
-    package static func tooOld(host: String?) -> String {
-        "coreslot on \(host.map(SafeText.display) ?? "this Mac") is too old to set a reserve: update it"
-    }
+    /// A coreslot on this Mac that does not know `--to` (exit 64); another machine's has its own words.
+    package static let tooOld = "coreslot on this Mac is too old to set a reserve: update it"
 }

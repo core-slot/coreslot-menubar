@@ -131,8 +131,7 @@ private func check(_ change: [String: Any] = [:]) throws -> StatusDocument.Hold 
 
     @Test func theFieldsOtherWords() {
         #expect(ReserveField.pending(6144) == "→ 6.0 GiB" && ReserveField.notTakenYet == "sent, not taken yet")
-        #expect(ReserveField.tooOld(host: nil) == "coreslot on this Mac is too old to set a reserve: update it")
-        #expect(ReserveField.tooOld(host: "test-host") == "coreslot on test-host is too old to set a reserve: update it")
+        #expect(ReserveField.tooOld == "coreslot on this Mac is too old to set a reserve: update it")
     }
 
     // Mutation: print one decimal always; 3.25 reads 3.3, red.

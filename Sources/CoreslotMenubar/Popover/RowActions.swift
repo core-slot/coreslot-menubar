@@ -77,7 +77,7 @@ extension Store {
         guard let id = CoreslotID(h.id) else { return }
         if let host { return await hostReader.act(.trimTo(id, mib: mib), on: host) }
         reserves[h.name] = ReserveAsk(mib: mib, phase: .sending)
-        await act(.trimTo(id, mib: mib), tooOld: ReserveField.tooOld(host: nil)) { outcome in
+        await act(.trimTo(id, mib: mib), tooOld: ReserveField.tooOld) { outcome in
             // A reading may have settled it already: the optional chain then changes nothing.
             if outcome == .done { reserves[h.name]?.phase = .sent } else { reserves[h.name] = nil }
         }
