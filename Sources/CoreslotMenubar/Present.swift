@@ -701,7 +701,9 @@ private struct FixtureProcesses: ProcessTable {
         ]
     }
 
-    func memory() -> SystemMemory? { compressed ? SystemMemory(compressorMiB: 22016, storedMiB: 49766, swapMiB: 20582) : nil }
+    func memory() -> SystemMemory {
+        SystemMemory(compressor: .init(occupiedMiB: compressed ? 22016 : 0, storedMiB: compressed ? 49766 : 0), swapMiB: compressed ? 20582 : 0)
+    }
 }
 
 private struct FixtureScreen: ScreenFrames {

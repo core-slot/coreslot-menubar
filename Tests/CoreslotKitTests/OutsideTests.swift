@@ -5,9 +5,9 @@ import Testing
 /// A made-up process table and compressor: nothing here reads or touches a real process.
 private struct Table: ProcessTable {
     let entries: [ProcessEntry]?
-    var figures: SystemMemory?
+    var figures = SystemMemory()
     func list() -> [ProcessEntry]? { entries }
-    func memory() -> SystemMemory? { figures }
+    func memory() -> SystemMemory { figures }
 }
 
 /// A made-up app that counts the calls it gets and quits nothing.
@@ -40,7 +40,7 @@ private func busy(_ change: ((inout [String: Any]) -> Void)? = nil) throws -> St
 }
 
 private func scan(_ entries: [ProcessEntry], _ apps: [App], doc: StatusDocument? = nil, vm: Bool = false, me: Int32 = 9999,
-                  system: SystemMemory? = nil) throws -> OutsideList {
+                  system: SystemMemory = .init()) throws -> OutsideList {
     let d = try doc ?? busy()
     return try #require(OutsideScan(table: Table(entries: entries, figures: system), apps: { apps }, uid: mine, me: me)
         .scan(holds: d.holds, tickets: d.tickets, dockerVMPresent: vm))
@@ -137,12 +137,13 @@ private let dockerProcesses = [
     // Mutation: fill the bar by the shortfall over the size; red.
     @Test func theBarsAndTheCoveringTotal() throws {
         let list = try scan([
-            p(100, 1, 7, 6000), p(200, 1, 8, 2000), p(300, 1, 9, 1500), p(500, 1, 5, 9000), p(41010, 500, 5, 20), p(600, 1, 6, 100),
+            p(100, 1, 7, 6000, ram: 6000), p(200, 1, 8, 2000, ram: 2000), p(300, 1, 9, 1500, ram: 1500), p(500, 1, 5, 9000, ram: 9000),
+            p(41010, 500, 5, 20), p(600, 1, 6, 100, ram: 100),
         ], [App(100, "Browser"), App(200, "Code Editor"), App(300, "Chat"), App(500, "Shell Window"), App(600, "Notes")])
         #expect(list.rows.map(\.name) == ["Shell Window", "Browser", "Code Editor", "Chat", "Notes"])
-        #expect(list.covering(shortMiB: 9000) == "Browser, Code Editor and Chat together: about 9.3 GiB")
-        #expect(list.covering(shortMiB: 7000) == "Browser and Code Editor together: about 7.8 GiB")
-        #expect(list.covering(shortMiB: 5000) == "Browser alone: about 5.9 GiB")
+        #expect(list.covering(shortMiB: 9000) == "Browser, Code Editor and Chat together: at least 9.3 GiB")
+        #expect(list.covering(shortMiB: 7000) == "Browser and Code Editor together: at least 7.8 GiB")
+        #expect(list.covering(shortMiB: 5000) == "Browser alone: at least 5.9 GiB")
         #expect(list.bar(list.rows[1], shortMiB: 12000) == .init(fill: 0.5, enoughAlone: false))
         #expect(list.bar(list.rows[1], shortMiB: 6000) == .init(fill: 1, enoughAlone: true))
     }
@@ -167,7 +168,7 @@ private let dockerProcesses = [
     /// 48.6 GiB; 20.1 GiB in swap. Safari 22.5 GiB with 4.1 in RAM, Chrome 21.0 with 8.7; the five
     /// largest in RAM (18 707 MiB) and the compressor come to 40 723, more than the part.
     private let segment: Int64 = 40346
-    private let reference = SystemMemory(compressorMiB: 22016, storedMiB: 49766, swapMiB: 20582)
+    private let reference = SystemMemory(compressor: .init(occupiedMiB: 22016, storedMiB: 49766), swapMiB: 20582)
     private func compressed(_ system: SystemMemory? = nil) throws -> OutsideList {
         try scan([p(100, 1, 7, 23040, ram: 4198), p(200, 1, 8, 21504, ram: 8909), p(300, 1, 9, 3600, ram: 3000), p(400, 1, 10, 1500, ram: 1100),
                   p(500, 1, 11, 900, ram: 700), p(900, 1, 12, 2000, "node", ram: 1500)],
@@ -185,12 +186,13 @@ private let dockerProcesses = [
 
     // Mutation: draw the five unscaled; they and the compressor run 377 MiB past the part, red.
     // Mutation: no zones when they come to more than the part (the plain grey of before); red.
+    // Mutation: the drawn figure in a scaled zone's hover; 8.5 for Chrome's 8.7, red.
     @Test func theZonesFitThePartByScalingTheFive() throws {
         let z = try compressed().zones(outsideMiB: segment)
         #expect(z.zones.map(\.name) == ["Chrome", "Safari", "Code Editor", "Your other processes", "Chat", "compressed memory"])
         #expect(z.zones.map(\.mib) == [8729, 4113, 2939, 1469, 1077, 22016] && z.restMiB == 3)
         #expect(z.zones.reduce(0) { $0 + $1.mib } + z.restMiB == segment)
-        #expect(z.zones.first?.hover == "Chrome: about 8.5 GiB in RAM")
+        #expect(z.zones.first?.hover == "Chrome: 8.7 GiB in RAM\ndrawn scaled to fit the bar")
         // Unscaled where they fit, and not "about".
         let wide = try compressed().zones(outsideMiB: 50000)
         #expect(wide.zones.prefix(5).map(\.mib) == [8909, 4198, 3000, 1500, 1100] && wide.zones[1].hover == "Safari: 4.1 GiB in RAM")
@@ -209,11 +211,13 @@ private let dockerProcesses = [
 
     // A helper's shared pages make the resident size above the footprint.
     // Mutation: no clamp at 0; the editor's is -100, red.
+    // Mutation: the note says the sizes "add up to more than outside" whatever is compressed; red.
     @Test func aRowsCompressedOrInSwapIsTheFootprintLessRAM() throws {
         let list = try compressed()
         let safari = try #require(list.rows.first { $0.name == "Safari" })
         #expect(safari.mib == 23040 && safari.ramMiB == 4198 && safari.elsewhereMiB == 18842)
         #expect(safari.detail == "in RAM 4.1 · compressed or in swap 18.4")
+        #expect(OutsideList.footprintNote.contains("so the sizes can add up to more than outside;"))
         let editor = try #require(try scan([p(100, 1, 7, 400, ram: 300), p(101, 100, 7, 100, ram: 300)], [App(100, "Code Editor")]).rows.first)
         #expect(editor.elsewhereMiB == 0 && editor.detail == "in RAM 0.6")
     }
@@ -223,15 +227,38 @@ private let dockerProcesses = [
     // Mutation: the rest from the footprints (0 here); red.
     @Test func theRestIsCountedInRAMAsTheBarIs() throws {
         let list = try compressed()
-        #expect(list.remainder(outsideMiB: 50000) == 50000 - 19407 - 22016)
+        #expect(list.remainder(outsideMiB: 50000) == Int64(50000 - 19407 - 22016))
         #expect(list.remainder(outsideMiB: segment) == 0)
     }
 
     // Mutation: the line whatever swap holds; red at 0.
     @Test func theSwapLineShowsOnlyWhenSwapIsUsed() throws {
         #expect(try compressed().swapLine == "in swap on disk 20.1 GiB")
-        #expect(try compressed(.init(compressorMiB: 22016, storedMiB: 49766, swapMiB: 0)).swapLine == nil)
+        #expect(try compressed(.init(compressor: reference.compressor, swapMiB: 0)).swapLine == nil)
         #expect(try list().swapLine == nil)
+    }
+
+    // Each read fails on its own. Mutation: draw the compressor only when swap was read too; red.
+    // Mutation: count an unread compressor as 0 in "System and other users"; a figure, red.
+    @Test func theSwapAndTheCompressorFailApart() throws {
+        let noSwap = try compressed(.init(compressor: reference.compressor))
+        #expect(noSwap.swapLine == nil && noSwap.zones(outsideMiB: segment).zones.last?.mib == 22016)
+        let noCompressor = try compressed(.init(swapMiB: 20582))
+        #expect(!noCompressor.zones(outsideMiB: segment).zones.contains { $0.compressed } && noCompressor.remainder(outsideMiB: segment) == nil)
+        #expect(noCompressor.swapLine == "in swap on disk 20.1 GiB")
+    }
+
+    // What quitting surely frees is what is in RAM: at 7.8 GiB short, Safari's footprint (22.5 GiB)
+    // covers it, its 4.1 in RAM does not; Chrome's 8.7 does.
+    // Mutation: the footprint in `bar` and `covering`; Safari is enough alone, red.
+    // Mutation: `covering` in the rows' order, by footprint; Safari is named first, red.
+    @Test func freedMemoryIsAtLeastWhatIsInRAM() throws {
+        let list = try compressed()
+        let row = { (name: String) in list.rows.first { $0.name == name }! }
+        #expect(list.bar(row("Safari"), shortMiB: 8000) == .init(fill: 4198.0 / 8000, enoughAlone: false))
+        #expect(list.bar(row("Chrome"), shortMiB: 8000).enoughAlone)
+        #expect(list.covering(shortMiB: 8000) == "Chrome alone: at least 8.7 GiB")
+        #expect(list.covering(shortMiB: 10000) == "Chrome and Safari together: at least 12.8 GiB")
     }
 
     // Mutation: keep zones of 0 MiB; an empty scan gives the person's other processes at 0, red.

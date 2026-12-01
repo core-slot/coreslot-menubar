@@ -21,25 +21,27 @@ package struct ProcessEntry: Sendable, Equatable {
     }
 }
 
-/// The compressor and swap, in MiB: the compressor occupies `compressorMiB` of RAM and holds
-/// `storedMiB` of pages; `swapMiB` is on disk.
+/// The compressor and swap, in MiB, each read on its own and nil when it could not be: the
+/// compressor occupies `occupiedMiB` of RAM and holds `storedMiB` of pages; `swapMiB` is on disk.
 package struct SystemMemory: Sendable, Equatable {
-    package let compressorMiB: Int64, storedMiB: Int64, swapMiB: Int64
-
-    package init(compressorMiB: Int64, storedMiB: Int64, swapMiB: Int64) {
-        (self.compressorMiB, self.storedMiB, self.swapMiB) = (compressorMiB, storedMiB, swapMiB)
+    package struct Compressor: Sendable, Equatable {
+        package let occupiedMiB: Int64, storedMiB: Int64
+        package init(occupiedMiB: Int64, storedMiB: Int64) { (self.occupiedMiB, self.storedMiB) = (occupiedMiB, storedMiB) }
     }
+    package let compressor: Compressor?, swapMiB: Int64?
+
+    package init(compressor: Compressor? = nil, swapMiB: Int64? = nil) { (self.compressor, self.swapMiB) = (compressor, swapMiB) }
 }
 
 package protocol ProcessTable: Sendable {
     /// Every process; nil when the table cannot be listed. Only reads.
     func list() -> [ProcessEntry]?
-    /// The compressor and swap, read once per scan; nil when they cannot be read. Only reads.
-    func memory() -> SystemMemory?
+    /// The compressor and swap, read once per scan. Only reads.
+    func memory() -> SystemMemory
 }
 
 extension ProcessTable {
-    package func memory() -> SystemMemory? { nil }
+    package func memory() -> SystemMemory { SystemMemory() }
 }
 
 /// An app of the person's session, as `NSWorkspace` lists it; the outside list quits only through it.
@@ -75,8 +77,9 @@ package struct OutsideScan {
 
     /// Nil when the process table cannot be listed. The jobs' trees (live holds' and live tickets'
     /// pids and every process under them) are in no row; an app whose group holds one is not quit.
-    /// `dockerVMPresent`: the bar draws Docker's VM, so its process leaves Docker's row.
-    package func scan(holds: [StatusDocument.Hold], tickets: [StatusDocument.Ticket], dockerVMPresent: Bool) -> OutsideList? {
+    /// `dockerVMPresent`: the bar draws Docker's VM, so its process leaves Docker's row;
+    /// `readsMemory`: false leaves the compressor and swap unread.
+    package func scan(holds: [StatusDocument.Hold], tickets: [StatusDocument.Ticket], dockerVMPresent: Bool, readsMemory: Bool = true) -> OutsideList? {
         guard let procs = table.list() else { return nil }
         let byPID = Dictionary(procs.map { ($0.pid, $0) }) { a, _ in a }
         let children = Dictionary(grouping: procs, by: \.ppid)
@@ -142,7 +145,7 @@ package struct OutsideScan {
         return OutsideList(
             rows: rows.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) },
             yours: .init(name: "Your other processes", mib: OutsideList.mib(yours.values.reduce(0, +)), ramMiB: OutsideList.mib(yoursRAM)),
-            yoursTop: Array(top.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5)), system: table.memory())
+            yoursTop: Array(top.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5)), system: readsMemory ? table.memory() : SystemMemory())
     }
 
     static func name(_ app: any RunningApp) -> String {
@@ -196,46 +199,47 @@ package struct OutsideList {
     package let yours: Named
     /// "Your other processes" by name, the five largest.
     package let yoursTop: [Named]
-    /// The compressor and swap, read with the table; nil when they could not be read.
-    package let system: SystemMemory?
+    /// The compressor and swap, read with the table.
+    package let system: SystemMemory
 
     /// Said under the list's first line: the rows' figures are footprints.
     package static let footprintNote = "Each app's size includes its compressed and swapped memory, as in Activity Monitor, "
-        + "so the sizes add up to more than outside; macOS does not say per app how much is compressed and how much is in swap."
+        + "so the sizes can add up to more than outside; macOS does not say per app how much is compressed and how much is in swap."
 
     static func mib(_ bytes: Int64) -> Int64 { (bytes + (1 << 19)) >> 20 }
 
     /// "System and other users": outside less every row's memory in RAM, the person's other
     /// processes' and the RAM the compressor occupies, never below 0, counted as the bar's zones
     /// are: the rows' sizes include compressed and swapped memory and come to more than outside.
-    package func remainder(outsideMiB: Int64) -> Int64 {
-        max(0, outsideMiB - rows.reduce(0) { $0 + $1.ramMiB } - yours.ramMiB - max(0, system?.compressorMiB ?? 0))
+    /// Nil when the compressor could not be read, as the figure would hold its RAM.
+    package func remainder(outsideMiB: Int64) -> Int64? {
+        system.compressor.map { max(0, outsideMiB - rows.reduce(0) { $0 + $1.ramMiB } - yours.ramMiB - max(0, $0.occupiedMiB)) }
     }
 
     /// The bar's outside part by what it is made of: the five largest rows by memory in RAM, the
     /// person's other processes among them (`pid` nil), largest first; the RAM the compressor
     /// occupies; then the plain rest. A shared page counts in each process's RAM, so when the five
-    /// and the compressor come to more than the part, the five are scaled down together to fit
-    /// and their figures are "about"; the compressor keeps its size, cut to the part.
+    /// and the compressor come to more than the part, the five are drawn scaled down together to
+    /// fit, their hovers still giving their own figures; the compressor keeps its size, cut to the part.
     package func zones(outsideMiB: Int64) -> (zones: [Zone], restMiB: Int64) {
         let (part, g) = (max(0, outsideMiB), Formatting.gib)
         let top = Zone.largest(rows.map { Zone(name: $0.name, mib: $0.ramMiB, pid: $0.app.processIdentifier) } + [Zone(name: yours.name, mib: yours.ramMiB, pid: nil)])
-        let compressor = min(max(0, system?.compressorMiB ?? 0), part)
+        let compressor = min(max(0, system.compressor?.occupiedMiB ?? 0), part)
         let (sum, room) = (top.reduce(0) { $0 + $1.mib }, part - compressor)
         var zones = top.map { z in
-            let mib = sum > room ? z.mib * room / sum : z.mib
-            return Zone(name: z.name, mib: mib, pid: z.pid, hover: "\(z.name): \(sum > room ? "about " : "")\(g(mib)) in RAM")
+            Zone(name: z.name, mib: sum > room ? z.mib * room / sum : z.mib, pid: z.pid,
+                 hover: "\(z.name): \(g(z.mib)) in RAM" + (sum > room ? "\ndrawn scaled to fit the bar" : ""))
         }.filter { $0.mib > 0 }
-        if let s = system, compressor > 0 {
+        if let c = system.compressor, compressor > 0 {
             zones.append(Zone(name: "compressed memory", mib: compressor, compressed: true,
-                              hover: "compressed memory: about \(g(s.compressorMiB)) of RAM, holding \(g(s.storedMiB))"))
+                              hover: "compressed memory: about \(g(c.occupiedMiB)) of RAM, holding \(g(c.storedMiB))"))
         }
         return (zones, part - zones.reduce(0) { $0 + $1.mib })
     }
 
     /// "in swap on disk 20.1 GiB", under the bar's legend; nil when no swap is used.
     package var swapLine: String? {
-        system.flatMap { $0.swapMiB > 0 ? "in swap on disk \(Formatting.gib($0.swapMiB))" : nil }
+        system.swapMiB.flatMap { $0 > 0 ? "in swap on disk \(Formatting.gib($0))" : nil }
     }
 
     /// The closed line's figure: "39.3 GiB", and under the next job's shortfall (`next`'s)
@@ -244,21 +248,22 @@ package struct OutsideList {
         Formatting.gib(outsideMiB) + (shortMiB.map { " · \(Formatting.gib($0)) short" } ?? "")
     }
 
-    /// A row's thin bar, whose full width is the shortfall.
+    /// A row's thin bar, whose full width is the shortfall, filled by its memory in RAM: what
+    /// quitting it surely frees.
     package func bar(_ row: Row, shortMiB: Int64) -> ShortBar {
-        ShortBar(fill: min(1, Double(row.mib) / Double(max(1, shortMiB))), enoughAlone: row.mib >= shortMiB)
+        ShortBar(fill: min(1, Double(row.ramMiB) / Double(max(1, shortMiB))), enoughAlone: row.ramMiB >= shortMiB)
     }
 
-    /// The largest rows that offer Quit, until together they cover the shortfall: "Browser, Code
-    /// Editor and Chat together: about 9.3 GiB". Nil when no row offers Quit.
+    /// The rows that offer Quit, largest in RAM first, until their memory in RAM covers the
+    /// shortfall: "Browser, Code Editor and Chat together: at least 9.3 GiB". Nil when no row offers Quit.
     package func covering(shortMiB: Int64) -> String? {
         var (names, sum) = ([String](), Int64(0))
-        for row in rows where row.quits && sum < shortMiB {
+        for row in rows.sorted(by: { ($0.ramMiB, $1.name) > ($1.ramMiB, $0.name) }) where row.quits && sum < shortMiB {
             names.append(row.name)
-            sum += row.mib
+            sum += row.ramMiB
         }
         guard !names.isEmpty else { return nil }
-        return Self.joined(names) + (names.count == 1 ? " alone" : " together") + ": about \(Formatting.gib(sum))"
+        return Self.joined(names) + (names.count == 1 ? " alone" : " together") + ": at least \(Formatting.gib(sum))"
     }
 
     /// "A", "A and B", "A, B and C".
@@ -309,19 +314,23 @@ package struct DarwinProcessTable: ProcessTable {
 
     /// `host_statistics64(HOST_VM_INFO64)`: the pages the compressor occupies
     /// (`compressor_page_count`, `vm_stat`'s "occupied by compressor") and those it holds
-    /// (`total_uncompressed_pages_in_compressor`, "stored in compressor"); `vm.swapusage`'s used bytes.
-    package func memory() -> SystemMemory? {
+    /// (`total_uncompressed_pages_in_compressor`, "stored in compressor"), in the kernel's pages;
+    /// `vm.swapusage`'s used bytes. Each is nil when its read fails.
+    package func memory() -> SystemMemory {
         var vm = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
         let read = withUnsafeMutablePointer(to: &vm) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(Self.host, HOST_VM_INFO64, $0, &count) }
         }
         var (swap, size) = (xsw_usage(), MemoryLayout<xsw_usage>.size)
-        guard read == KERN_SUCCESS, sysctlbyname("vm.swapusage", &swap, &size, nil, 0) == 0 else { return nil }
-        let page = Int64(sysconf(_SC_PAGESIZE))
-        return SystemMemory(compressorMiB: OutsideList.mib(Int64(vm.compressor_page_count) * page),
-                            storedMiB: OutsideList.mib(Int64(clamping: vm.total_uncompressed_pages_in_compressor) * page),
-                            swapMiB: OutsideList.mib(Int64(clamping: swap.xsu_used)))
+        let swapRead = sysctlbyname("vm.swapusage", &swap, &size, nil, 0) == 0
+        // `vm_kernel_page_size`, which Swift 6 cannot read directly; not the process's page size.
+        var kernelPage = vm_size_t(0)
+        let paged = host_page_size(Self.host, &kernelPage) == KERN_SUCCESS, page = Int64(kernelPage)
+        return SystemMemory(
+            compressor: read != KERN_SUCCESS || !paged ? nil : .init(occupiedMiB: OutsideList.mib(Int64(vm.compressor_page_count) * page),
+                                                         storedMiB: OutsideList.mib(Int64(clamping: vm.total_uncompressed_pages_in_compressor) * page)),
+            swapMiB: swapRead ? OutsideList.mib(Int64(clamping: swap.xsu_used)) : nil)
     }
 
     private static func path(_ pid: pid_t) -> String? {
