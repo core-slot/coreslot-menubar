@@ -62,6 +62,12 @@ final class Store {
     var reserves: [String: ReserveAsk] = [:]
     /// The reserve field open on a row; at most one is.
     var editing: ReserveEdit?
+    /// A move sent, and the tickets asked to start, until a reading settles them.
+    var moving: Move?
+    var starting: Set<String> = []
+    /// The waiting row being dragged, and the gap under the pointer: an insertion line there, or
+    /// the "Start now" zone (`start`).
+    var drag: (id: String, gap: Int?, start: Bool)?
     /// Why the last action failed, said under the lists until `until`.
     var failure: (text: String, until: Date)?
     /// Asks before an action: a standard alert; a test answers instead.

@@ -17,9 +17,17 @@ struct ReserveEdit: Equatable {
     var message: String?
 }
 
+/// A `coreslot move` sent, until the reading after it.
+struct Move {
+    let id: String
+    let place: Place
+    var sent = false
+}
+
 /// What a row's context menu and its accessibility actions offer.
 enum RowItem: Hashable {
     case setReserve, backToAsked, followUse, quiet(Bool), noStop(Bool), stop
+    case moveFront, moveUp, moveDown, moveBack, startNow, cancel
 
     var title: String {
         switch self {
@@ -29,6 +37,23 @@ enum RowItem: Hashable {
         case .quiet: "Quiet window"
         case .noStop: "Do not stop"
         case .stop: "Stop…"
+        case .moveFront: "Move to front"
+        case .moveUp: "Move up"
+        case .moveDown: "Move down"
+        case .moveBack: "Move to back"
+        case .startNow: "Start now…"
+        case .cancel: "Cancel request"
+        }
+    }
+
+    /// A move as the gap it drops the row `i` of `n` into: 0 above the first row, `n` below the last.
+    func gap(_ i: Int, of n: Int) -> Int? {
+        switch self {
+        case .moveFront: 0
+        case .moveUp: i - 1
+        case .moveDown: i + 2
+        case .moveBack: n
+        default: nil
         }
     }
 
@@ -65,10 +90,48 @@ extension Store {
         await act(.mark(quiet: quiet, id, on: on))
     }
 
+    /// The ticket at `i` of `ids` dropped into gap `gap` (0 above the first row, `ids.count` below
+    /// the last): `--first`, `--last`, or `--before` the row below the gap; nil where it already is.
+    static func place(gap: Int, moving i: Int, in ids: [String]) -> Place? {
+        guard ids.indices.contains(i), gap != i, gap != i + 1 else { return nil }
+        if gap <= 0 { return .first }
+        if gap >= ids.count { return .last }
+        return CoreslotID(ids[gap]).map { .before($0) }
+    }
+
+    /// `coreslot move`; no confirmation, as another move undoes it. The row stays where it was
+    /// dropped, "Moving…", until the reading after the call.
+    func move(_ t: StatusDocument.Ticket, to place: Place) async {
+        guard let id = CoreslotID(t.id) else { return }
+        moving = Move(id: t.id, place: place)
+        await act(.move(id, place)) { outcome in
+            if outcome == .done { moving?.sent = true } else { moving = nil }
+        }
+    }
+
+    /// `coreslot start`, asked first only when `StartNowAlert` says so; `beforeAsking` closes the popover
+    /// for the alert. The row reads "Starting…" until its ticket leaves the queue or its start
+    /// request goes unanswered.
+    func startNow(_ t: StatusDocument.Ticket, beforeAsking: () -> Void = {}) async {
+        guard let id = CoreslotID(t.id), let doc = document else { return }
+        if StartNowAlert.needed(t, mem: doc.mem, watch: doc.watch) {
+            beforeAsking()
+            let alert = StartNowAlert.alert(t, mem: doc.mem, holds: doc.holds)
+            guard ask(alert.title, alert.message, alert.confirm) else { return }
+        }
+        starting.insert(t.id)
+        await act(.start(id)) { if $0 != .done { starting.remove(t.id) } }
+    }
+
     /// What a reading settles: a reserve it shows, or whose hold ended, is no longer pending; one
-    /// sent and still not shown was not taken yet.
+    /// sent and still not shown was not taken yet. A move sent is settled; a start, once its
+    /// ticket left or its request goes unanswered.
     func settle(_ doc: StatusDocument?) {
         guard let doc else { return }
+        if moving?.sent == true || !doc.tickets.contains(where: { $0.id == moving?.id && $0.live }) { moving = nil }
+        starting = starting.filter { id in
+            doc.tickets.contains { $0.id == id && $0.live } && !doc.startRequests.contains { $0.ticket == id && $0.unanswered }
+        }
         for (name, ask) in reserves {
             let hold = doc.holds.first { $0.name == name }
             if hold == nil || hold?.targetMiB == ask.mib {

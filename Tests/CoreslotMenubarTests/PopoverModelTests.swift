@@ -11,11 +11,14 @@ final class FakeCoreslot: Sendable {
     private let answers = Mutex<[String: RunResult]>([:])
     private let recorded = Mutex<[[String]]>([])
     private let clock = Mutex(Date(timeIntervalSince1970: 1_794_600_000))
+    private let telemetry: URL
 
-    /// `fixture`: a status document of the Kit's fixtures.
-    init(_ fixture: String = "status-v2-busy.json") {
-        let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../CoreslotKitTests/Fixtures/\(fixture)")
-        doc = Mutex((try! JSONSerialization.jsonObject(with: Data(contentsOf: url))) as! [String: Any])
+    /// `fixture`: a status document of the Kit's fixtures, `status-NAME.json`, read with its
+    /// `telemetry-NAME` when there is one.
+    init(_ fixture: String = "v2-busy") {
+        let dir = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../CoreslotKitTests/Fixtures")
+        doc = Mutex((try! JSONSerialization.jsonObject(with: Data(contentsOf: dir.appending(path: "status-\(fixture).json")))) as! [String: Any])
+        telemetry = dir.appending(path: "telemetry-\(fixture)", directoryHint: .isDirectory)
     }
 
     func edit(_ change: (inout [String: Any]) -> Void) { doc.withLock { change(&$0) } }
@@ -51,8 +54,7 @@ final class FakeCoreslot: Sendable {
             }
         }
         // The fake never runs the file; it only has to exist.
-        let store = Store(feed: Feed(find: { _ in URL(filePath: "/bin/sh") }, runner: runner,
-                                     stateDir: FileManager.default.temporaryDirectory.appending(path: "coreslot-no-state"), clock: { self.now }))
+        let store = Store(feed: Feed(find: { _ in URL(filePath: "/bin/sh") }, runner: runner, stateDir: telemetry, clock: { self.now }))
         store.ask = { _, _, _ in Issue.record("nothing asks here"); return false }
         return store
     }
@@ -119,7 +121,7 @@ final class FakeCoreslot: Sendable {
             [.setReserve, .followUse, .quiet(true), .noStop(false), .stop],
             [.setReserve, .followUse, .quiet(false), .noStop(true)],
         ])
-        let docker = FakeCoreslot("status-v2-docker.json").store()
+        let docker = FakeCoreslot("v2-docker").store()
         await docker.readOnce()
         #expect(docker.running(0).hold.container == true && docker.running(0).menu == [.quiet(false), .noStop(false)])
     }

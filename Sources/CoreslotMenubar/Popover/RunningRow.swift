@@ -20,8 +20,8 @@ struct RunningRowView: View {
                         .padding(.horizontal, 4)
                         .overlay(Capsule().strokeBorder(.secondary.opacity(0.6), lineWidth: 0.5))
                 }
-                ForEach(row.badges.shown, id: \.text) { ChipView(text: $0.text, tone: $0.tone, hover: $0.hover) }
-                if let more = row.badges.more { ChipView(text: more.text, tone: nil, hover: more.hover) }
+                ForEach(row.badges.shown, id: \.text) { ChipView(text: $0.text, tone: $0.tone, hover: $0.hover).fixedSize() }
+                if let more = row.badges.more { ChipView(text: more.text, tone: nil, hover: more.hover).fixedSize() }
                 Spacer(minLength: 6)
                 if hovering || reveal {
                     if row.stoppable {
@@ -58,6 +58,7 @@ struct RunningRowView: View {
             case .quiet(let on): Task { await store.mark(quiet: true, id: row.hold.id, on: !on) }
             case .noStop(let on): Task { await store.mark(quiet: false, id: row.hold.id, on: !on) }
             case .stop: stop()
+            default: break // a waiting row's
             }
         }
     }
@@ -89,7 +90,7 @@ struct ChipView: View {
 
     var body: some View {
         let color = tone.map(toneColor) ?? .secondary
-        Text(text).font(.caption2).lineLimit(1).fixedSize()
+        Text(text).font(.caption2).lineLimit(1)
             .padding(.horizontal, 5).padding(.vertical, 1)
             .foregroundStyle(color)
             .background(Capsule().fill(color.opacity(0.15)))

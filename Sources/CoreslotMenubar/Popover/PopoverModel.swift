@@ -23,6 +23,8 @@ struct PopoverModel {
         let totals: String?
         /// Why the last action failed, escaped, for 10 s.
         let failure: String?
+        /// "While check runs, no new job starts", under the Running heading.
+        let quietLine: String?
     }
 
     let level: String?
@@ -97,13 +99,34 @@ struct RunningRow: Identifiable {
 struct WaitingRow: Identifiable {
     var id: String { ticket.id }
     let ticket: StatusDocument.Ticket
+    /// Its place in the queue as shown, 1 for the head; where it was dropped while a move runs.
+    let position: Int
+    let command: String
+    let repo: String?
     let label: String
     let color: Int
-    let reason: String?
+    /// Why it waits, as a chip in the reason's tone; grey for a code this app does not know.
+    let chip: (text: String, tone: ReasonTone?)?
+    /// Its marks as chips.
+    let marks: [(text: String, tone: ReasonTone)]
     let waited: String
     let trailing: String?
-    /// `status` lists a cancel for it, made here or elsewhere; the row says so until the ticket leaves the queue.
-    let cancelRequested: Bool
+    /// "Moving…", "Starting…", "Cancel requested": what the row waits for a reading to show.
+    let state: String?
+    /// A line under the row: a quiet job's, or a start its run did not answer.
+    let note: String?
+    /// A live ticket without a cancel pending: it can be moved and started.
+    let movable: Bool
+    let menu: [RowItem]
+
+    /// The chip: a quiet job running makes every ticket wait for it, from the first reading; else
+    /// the run's latest `waiting` line.
+    static func chip(_ w: EventLine.Waiting?, needMiB: Int64, realMemory: Bool, ageS: Int64, quiet: String?) -> (text: String, tone: ReasonTone?)? {
+        if let quiet { return (quiet, .mint) }
+        guard let w else { return nil }
+        let tone = Words.reasons.first { $0.key == (w.reason.hasPrefix("restart_") ? "restart_" : w.reason) }?.tone
+        return (Words.reason(w, needMiB: needMiB, realMemory: realMemory, ageS: ageS) ?? SafeText.display(w.reason), tone)
+    }
 }
 
 /// The last 30 minutes and a forecast zone of a quarter of that after now, drawn as the timeline
@@ -148,7 +171,20 @@ extension Store {
 
     private func live(_ doc: StatusDocument) -> PopoverModel.Live {
         let off = recordState == .looksOff
-        let rows = doc.tickets.filter(\.live).map { waitingRow($0, requested: doc.cancelRequests.contains($0.id), recordOff: off) }
+        var live = doc.tickets.filter(\.live)
+        // A move runs: the row stays where it was dropped until a reading shows the order.
+        if let m = moving, let from = live.firstIndex(where: { $0.id == m.id }) {
+            let t = live.remove(at: from)
+            let at: Int? = switch m.place {
+            case .first: 0
+            case .last: live.count
+            case .before(let id): live.firstIndex { $0.id == id.description }
+            case .after(let id): live.firstIndex { $0.id == id.description }.map { $0 + 1 }
+            }
+            live.insert(t, at: at ?? from)
+        }
+        let quiet = QuietLine.waiting(doc.holds)
+        let rows = live.enumerated().map { i, t in waitingRow(t, at: i, of: live, doc: doc, quiet: quiet, recordOff: off) }
         let totals = report.map { r in
             r.runs == 0 ? "Last 24 h: no runs"
                 : "Last 24 h: \(r.runs) \(r.runs == 1 ? "run" : "runs") · median wait \(Formatting.duration(r.medianWaitS)) · longest \(Formatting.duration(r.longestWaitS))"
@@ -157,7 +193,7 @@ extension Store {
             memory: memory(doc), running: doc.holds.map { runningRow($0, watch: doc.watch) }, waiting: rows,
             recordNote: off && !rows.isEmpty ? "coreslot's local record looks off, so no reasons or usual times are shown." : nil,
             strip: strip(doc, recordOff: off), totals: totals,
-            failure: failure.flatMap { now < $0.until ? $0.text : nil })
+            failure: failure.flatMap { now < $0.until ? $0.text : nil }, quietLine: QuietLine.text(doc.holds))
     }
 
     private func memory(_ doc: StatusDocument) -> MemoryModel {
@@ -236,24 +272,35 @@ extension Store {
         ].compactMap { $0 }
     }
 
-    private func waitingRow(_ t: StatusDocument.Ticket, requested: Bool, recordOff: Bool) -> WaitingRow {
+    private func waitingRow(
+        _ t: StatusDocument.Ticket, at i: Int, of all: [StatusDocument.Ticket], doc: StatusDocument,
+        quiet: (chip: String, right: String)?, recordOff: Bool
+    ) -> WaitingRow {
         let attempt = recordOff ? nil : t.name.flatMap { runs(ticketName: $0) }
-        let reason = attempt.flatMap { a in
-            a.waiting.flatMap { w in
-                Words.reason(w, needMiB: t.needMiB, realMemory: a.realMemory, ageS: max(0, (nowNS - (a.waitingNS ?? nowNS)) / 1_000_000_000))
-            }
-        }
-        let trailing: String? = if t.position == 1 {
+        let chip = WaitingRow.chip(attempt?.waiting, needMiB: t.needMiB, realMemory: attempt?.realMemory ?? false,
+                                   ageS: max(0, (nowNS - (attempt?.waitingNS ?? nowNS)) / 1_000_000_000), quiet: quiet?.chip)
+        let trailing: String? = if let quiet {
+            quiet.right
+        } else if t.position == 1 {
             Formatting.firstTicketWait(t.expectedWaitS)
         } else if let typical = attempt?.typicalS, typical > 0 {
             "usually \(Formatting.duration(Double(typical)))"
         } else {
             nil
         }
+        let split = LabelSplit(t.label)
+        let requested = doc.cancelRequests.contains(t.id)
+        let unanswered = !starting.contains(t.id) && doc.startRequests.contains { $0.ticket == t.id && $0.unanswered }
+        let marks: [(text: String, tone: ReasonTone)] = (t.quiet ? [("quiet", .mint)] : []) + (t.noStop ? [("do not stop", .gray)] : [])
+        let moves: [RowItem] = requested ? [] : (i > 0 ? [.moveFront, .moveUp] : []) + (i < all.count - 1 ? [.moveDown, .moveBack] : []) + [.startNow]
         return WaitingRow(
-            ticket: t, label: SafeText.display(t.label), color: color(t.label), reason: reason,
+            ticket: t, position: i + 1, command: SafeText.display(split.command), repo: split.repo.map(SafeText.display),
+            label: SafeText.display(t.label), color: color(t.label), chip: chip, marks: marks,
             waited: "waited \(Formatting.duration(t.waitedS))", trailing: trailing,
-            cancelRequested: requested)
+            state: requested ? "Cancel requested" : moving?.id == t.id ? "Moving…" : starting.contains(t.id) ? "Starting…" : nil,
+            note: unanswered ? "\(SafeText.display(split.command))'s run does not answer: it is stopped, stalled, or an older coreslot"
+                : t.quiet ? "when it starts, the others wait" : nil,
+            movable: !requested, menu: moves + [.quiet(t.quiet), .noStop(t.noStop)] + (requested ? [] : [.cancel]))
     }
 
     private func runs(ticketName: String) -> Runs.Attempt? { record.runs.waiting(ticketName: ticketName) }

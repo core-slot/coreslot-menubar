@@ -110,11 +110,17 @@ enum Present {
             s.reserves = [holds[0].name: ReserveAsk(mib: 4096, phase: .notTaken), holds[2].name: ReserveAsk(mib: 5632, phase: .sending)]
             s.failure = (ReserveField.tooOld(host: nil), s.now.addingTimeInterval(3600))
         }),
+        // No quiet job, so each ticket's own reason shows; web@app dragged over the gap above api:build.
+        .init(name: "queue-v2", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = false } }, seed: { s in
+            guard let t = s.document?.tickets, t.count == 3 else { return }
+            s.drag = (t[2].id, 1, false)
+        }),
+        .init(name: "quiet", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = $0["label"] as? String != "check@web-app" } }),
     ]
 
     /// The confirmations and a refusal, over the queue fixture. An alert draws only while it runs
     /// modally, so one may be named per launch, and it is shown after every other window.
-    static let alerts = ["alert-stop", "alert-cancel", "alert-refused"]
+    static let alerts = ["alert-stop", "alert-cancel", "alert-refused", "alert-start"]
 
     /// Settings over the queue; nil is launch at login as this copy finds it.
     static let settings: [String: LoginItem.State?] = [
@@ -137,11 +143,11 @@ enum Present {
     static func runIfAsked(_ args: [String]) -> Bool {
         guard let list = value("--present", args) else { return false }
         let fixtures = fixturesDirectory(args)
-        let chosen = list == "all" ? variants.map(\.name) + ["icons"] + timelines + settings.keys.sorted() : list.split(separator: ",").map(String.init)
+        let chosen = list == "all" ? variants.map(\.name) + ["icons", "chips"] + timelines + settings.keys.sorted() : list.split(separator: ",").map(String.init)
         if chosen.filter(alerts.contains).count > 1 { fail("name one of \(alerts.joined(separator: ", ")) per launch") }
-        for name in chosen where name != "icons" && !alerts.contains(name) && timeline(name) == nil && settings[name] == nil
+        for name in chosen where !["icons", "chips"].contains(name) && !alerts.contains(name) && timeline(name) == nil && settings[name] == nil
             && !variants.contains(where: { $0.name == name }) {
-            fail("no variant \(name); the variants are \(variants.map(\.name).joined(separator: ", ")), icons, \(alerts.joined(separator: ", ")), \(settings.keys.sorted().joined(separator: ", ")), timeline[-15m|-1h|-6h|-24h][:VARIANT] and all")
+            fail("no variant \(name); the variants are \(variants.map(\.name).joined(separator: ", ")), icons, chips, \(alerts.joined(separator: ", ")), \(settings.keys.sorted().joined(separator: ", ")), timeline[-15m|-1h|-6h|-24h][:VARIANT] and all")
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
@@ -155,6 +161,10 @@ enum Present {
             for (i, name) in chosen.enumerated() {
                 if name == "icons" {
                     show(IconBoard(), kind: "icons", name: name, at: i)
+                    continue
+                }
+                if name == "chips" {
+                    show(ChipBoard(), kind: "chips", name: name, at: i)
                     continue
                 }
                 if alerts.contains(name) { continue }
@@ -306,6 +316,11 @@ enum Present {
         else { fail("cannot read status-queue.json in \(fixtures.path)") }
         let args = ["coreslot", "run", "--restart=yes", "--label", "build\u{202E}gpj.exe", "--", "make", "test\u{2028}all"]
         let alert = switch name {
+        case "alert-start":
+            // The busy fixture's head, while its quiet job runs.
+            if let busy = try? StatusDocument.decode(Data(contentsOf: fixtures.appending(path: "status-v2-busy.json"))), let head = busy.tickets.first {
+                Confirm.make(StartNowAlert.alert(head, mem: busy.mem, holds: busy.holds))
+            } else { fail("cannot read status-v2-busy.json in \(fixtures.path)") }
         case "alert-stop":
             Confirm.make(AlertText.stop(hold, pid: pid_t(hold.pid), facts: ProcessFacts(
                 executable: FixtureInspector.root, startSeconds: 0, arguments: args)))
@@ -549,6 +564,32 @@ private struct IconBoard: View {
                     Text(name).font(.caption).foregroundStyle(.secondary)
                     Image(nsImage: MenuBarIcon.image(for: state))
                     Image(nsImage: MenuBarIcon.image(for: state)).resizable().interpolation(.high).frame(width: 72, height: 72)
+                }
+            }
+        }
+        .padding(20)
+    }
+}
+
+/// Every waiting row's chip as the queue builds it: each reason the app knows, the quiet window's
+/// from a quiet hold, and a code it does not know.
+private struct ChipBoard: View {
+    private let chips: [(String, (text: String, tone: ReasonTone?)?)] = [
+        ("room_short", .init(reason: "room_short", roomMiB: 2048)), ("behind_head", .init(reason: "behind_head")),
+        ("behind_head too_long", .init(reason: "behind_head", noPass: "too_long")), ("behind_ticket", .init(reason: "behind_ticket")),
+        ("section_busy", .init(reason: "section_busy")), ("watch_level", .init(reason: "watch_level")),
+        ("watch_spacing", .init(reason: "watch_spacing")), ("restart_calm", .init(reason: "restart_calm")),
+        ("quiet, no quiet hold", .init(reason: "quiet")), ("idle_growing", .init(reason: "idle_growing")),
+        ("unknown", .init(reason: "vm_room_short")),
+    ].map { (name: String, w: EventLine.Waiting) in (name, WaitingRow.chip(w, needMiB: 12186, realMemory: false, ageS: 0, quiet: nil)) }
+        + [("quiet hold", WaitingRow.chip(nil, needMiB: 0, realMemory: false, ageS: 0, quiet: "Waits for check to end (quiet window)"))]
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+            ForEach(chips, id: \.0) { name, chip in
+                GridRow {
+                    Text(name).font(.caption).foregroundStyle(.secondary)
+                    if let chip { ChipView(text: chip.text, tone: chip.tone, hover: nil) }
                 }
             }
         }

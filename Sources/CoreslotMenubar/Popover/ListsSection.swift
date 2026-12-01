@@ -15,17 +15,23 @@ struct ListsSection: View {
             if live.running.isEmpty && live.waiting.isEmpty {
                 Text("Nothing running").foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 12)
             }
+            if let drag = store.drag, let row = live.waiting.first(where: { $0.id == drag.id }) {
+                StartZone(row: row, store: store) { dismiss() }
+            }
             if !live.running.isEmpty {
                 SectionTitle(text: "Running", count: live.running.count)
-                Rows(items: live.running, visible: 4, height: Self.runningHeight) { row in
+                if let quiet = live.quietLine {
+                    Text(quiet).font(.caption).foregroundStyle(toneColor(.mint)).padding(.horizontal, 14).padding(.bottom, 2)
+                }
+                Rows(items: live.running, visible: 4, height: Self.runningHeight) { _, row in
                     RunningRowView(row: row, store: store) { dismiss(); store.askToStop(row.hold) }
                 }
             }
             if !live.waiting.isEmpty {
                 if !live.running.isEmpty { Divider() }
                 SectionTitle(text: "Waiting", count: live.waiting.count)
-                Rows(items: live.waiting, visible: 5, height: Self.waitingHeight) { row in
-                    WaitingRowView(row: row) { dismiss(); store.askToCancel(row.ticket) }
+                Rows(items: live.waiting, visible: 5, height: Self.waitingHeight) { i, row in
+                    WaitingRowView(row: row, index: i, ids: live.waiting.map(\.id), store: store) { dismiss() }
                 }
                 if let note = live.recordNote {
                     Text(note).font(.caption).foregroundStyle(.secondary)
@@ -39,6 +45,8 @@ struct ListsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        // A drag let go outside any drop says nothing; the pointer back without a button pressed does.
+        .onContinuousHover { _ in if store.drag != nil, NSEvent.pressedMouseButtons == 0 { store.drag = nil } }
     }
 }
 
@@ -61,13 +69,13 @@ private struct Rows<Item: Identifiable, Row: View>: View {
     let items: [Item]
     let visible: Int
     let height: CGFloat
-    @ViewBuilder let row: (Item) -> Row
+    @ViewBuilder let row: (Int, Item) -> Row
 
     var body: some View {
         let list = VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                 if i > 0 { Divider().padding(.leading, 14) }
-                row(item).frame(minHeight: height)
+                row(i, item).frame(minHeight: height)
             }
         }
         if items.count > visible {
@@ -87,47 +95,6 @@ struct RowAction: View {
     var body: some View {
         Button(action: action) { Label(title, systemImage: symbol) }
             .controlSize(.small)
-    }
-}
-
-struct WaitingRowView: View {
-    let row: WaitingRow
-    let cancel: () -> Void
-    @State private var hovering = false
-    @Environment(\.revealsRowActions) private var reveal
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Circle().strokeBorder(Palette.label(row.color), lineWidth: 1.5).frame(width: 7, height: 7)
-                Text(row.label).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 6)
-                if row.cancelRequested {
-                    Text("Cancel requested").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                } else if hovering || reveal {
-                    RowAction(title: "Cancel request", symbol: "xmark.circle", action: cancel)
-                }
-                if let trailing = row.trailing { Text(trailing).font(.callout).monospacedDigit().lineLimit(1).layoutPriority(1) }
-            }
-            HStack(spacing: 8) {
-                Text(row.reason ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 6)
-                Text(row.waited).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 14)
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .rowAction("Cancel request", row.cancelRequested ? nil : cancel)
-    }
-}
-
-extension View {
-    /// The row's action without a pointer too: in its context menu, and as the action of the row,
-    /// one accessibility element. Nil where the row has none: no menu and no action.
-    fileprivate func rowAction(_ title: String, _ action: (() -> Void)?) -> some View {
-        let button = action.map { Button(title, action: $0) }
-        return accessibilityElement(children: .combine).accessibilityActions { button }.contextMenu { button }
     }
 }
 
