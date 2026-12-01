@@ -47,7 +47,7 @@ final class FakeCoreslot: Sendable {
     func advance(_ s: TimeInterval) { clock.withLock { $0 += s } }
 
     /// `table` and `apps`: made-up ones for the outside list; by default the feed's, which list nothing.
-    @MainActor func store(table: (any ProcessTable)? = nil, apps: @escaping @MainActor @Sendable () -> [any RunningApp] = { [] }) -> Store {
+    @MainActor func store(table: (any ProcessTable)? = nil, apps: @escaping @Sendable () -> [any RunningApp] = { [] }) -> Store {
         let runner = Runner { [self] _, args, _, _ in
             switch args.first {
             case "version": return RunResult(exitCode: 0, stdout: Data("coreslot 0.14.0 (protocol formats: 2)".utf8))

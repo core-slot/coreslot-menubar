@@ -131,7 +131,6 @@ private let dockerProcesses = [
         #expect(OutsideList.next(try short(12186, room: -1331))?.shortMiB == 13517)
         #expect(OutsideList.next(try short(12186, room: -1331))?.text == "Next in line, lint, needs 11.9 GiB; nothing is free: 13.2 GiB short.")
         #expect(OutsideList.next(try short(2048, room: 2048)) == nil)
-        #expect(OutsideList.header(outsideMiB: 14746) == "Outside coreslot 14.4 GiB")
     }
 
     // Mutation: total over every row, those without Quit too; the shell window is named, red.

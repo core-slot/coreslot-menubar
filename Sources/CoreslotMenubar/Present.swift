@@ -239,7 +239,7 @@ enum Present {
                 store.setVisible(.popover, true)
                 await store.readOnce()
                 // As the open popover scans, at once rather than 5 s on, over the made-up process table.
-                store.scanOutside()
+                await store.scanOutside()
                 variant.seed?(store)
                 show(PopoverView(store: store, openTimeline: {}).environment(\.revealsRowActions, true).environment(\.opensByJob, variant.byJob)
                     .environment(\.opensOutside, variant.outside).environment(\.opensDocker, variant.dockerOpen),
@@ -625,13 +625,13 @@ enum Present {
 /// A fixture's pids are not this machine's: every hold reads as a process running the root
 /// directory, which no check accepts, so nothing is ever signalled; or, unreadable, as none.
 /// The outside list's apps over `FixtureProcesses`, with made-up names: quitting one only says so.
-@MainActor let fixtureApps: [any RunningApp] = [
+private let fixtureApps = [
     FixtureApp(2100, "Example Browser"), FixtureApp(2200, "Code Studio"), FixtureApp(2210, "Preview Helper"), FixtureApp(2300, "Team Chat"),
     FixtureApp(2400, "Shell Window"), FixtureApp(2500, "Docker Desktop", bundle: OutsideScan.dockerBundle, regular: false),
     FixtureApp(2600, "Finder", bundle: "com.apple.finder"), FixtureApp(2700, "Menu Helper", regular: false),
 ]
 
-private final class FixtureApp: RunningApp {
+private final class FixtureApp: RunningApp, Sendable {
     let processIdentifier: pid_t
     let localizedName: String?
     let bundleIdentifier: String?

@@ -1,12 +1,20 @@
 import CoreslotKit
 import Foundation
+import Synchronization
 import Testing
 @testable import CoreslotMenubar
 
 /// A made-up process table: no real process is read.
 private struct Table: ProcessTable {
     let entries: [ProcessEntry]
-    func list() -> [ProcessEntry]? { entries }
+    var reads: Reads?
+    func list() -> [ProcessEntry]? { reads?.see(); return entries }
+}
+
+/// Whether each read of the table and of the apps ran on the main thread.
+private final class Reads: Sendable {
+    let onMain = Mutex<[Bool]>([])
+    func see() { onMain.withLock { $0.append(Thread.isMainThread) } }
 }
 
 /// A made-up app that counts the calls it gets and quits nothing.
@@ -34,7 +42,7 @@ private struct Table: ProcessTable {
         ])
         let store = fake.store(table: table, apps: { [app] })
         await store.readOnce()
-        store.scanOutside()
+        await store.scanOutside()
         let row = try #require(store.outside?.rows.first)
         #expect(row.quits)
         fake.edit("holds", 0, ["pid": 501])
@@ -51,18 +59,21 @@ private struct Table: ProcessTable {
     }
 
     // Mutation: scan only while the list is open (no `scanWhileOpen` in `setVisible`); no zone, red.
-    // Mutation: keep the loop once the popover closes; red.
+    // Mutation: keep the loop once the popover closes; red. Mutation: keep the list then; red.
+    // Mutation: read the table and the apps on the main actor (`Self.scan` for `offMain`); red.
     @Test func theOpenPopoverScansAndTheBarShowsZones() async throws {
-        let (fake, app, me) = (FakeCoreslot(), App(), getuid())
-        let store = fake.store(table: Table(entries: [ProcessEntry(pid: 500, ppid: 1, uid: me, name: "Code Editor", coalition: 5, footprint: 610 << 20)]), apps: { [app] })
+        let (fake, app, me, reads) = (FakeCoreslot(), App(), getuid(), Reads())
+        let table = Table(entries: [ProcessEntry(pid: 500, ppid: 1, uid: me, name: "Code Editor", coalition: 5, footprint: 610 << 20)], reads: reads)
+        let store = fake.store(table: table, apps: { reads.see(); return [app] })
         await store.readOnce()
         store.setVisible(.popover, true)
-        for _ in 0..<100 where store.outside == nil { await Task.yield() }
+        for _ in 0..<400 where store.outside == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(reads.onMain.withLock { $0 } == [false, false])
         guard case .live(let live) = store.popover.body else { Issue.record("no live body"); return }
         let parts = live.memory.segments.filter { [.zone(docker: false, index: 0), .outside].contains($0.kind) }
         #expect(parts.map(\.kind) == [.zone(docker: false, index: 0), .outside] && parts[0].hover == "Code Editor: about 0.6 GiB")
         #expect(abs(parts.map(\.fraction).reduce(0, +) - Double(live.memory.outsideMiB) / 49152) < 1e-12)
         store.setVisible(.popover, false)
-        #expect(store.outsideLoop == nil)
+        #expect(store.outsideLoop == nil && store.outside == nil)
     }
 }

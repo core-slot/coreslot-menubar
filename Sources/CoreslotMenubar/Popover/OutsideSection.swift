@@ -8,35 +8,42 @@ extension NSRunningApplication: RunningApp {
 
 extension Store {
     /// Scans when the popover opens, then every 5 s, for the bar's zones and the list, open or
-    /// closed; never while the popover is closed.
+    /// closed; never while the popover is closed. Closing drops the list, so the next opening
+    /// does not show this one's zones first.
     func scanWhileOpen(_ open: Bool) {
         outsideLoop?.cancel()
+        if !open { (outside, outsideUnread) = (nil, false) }
         outsideLoop = !open ? nil : Task { [weak self] in
             while !Task.isCancelled, let self {
-                scanOutside()
+                await scanOutside()
                 try? await Task.sleep(for: .seconds(5))
             }
         }
     }
 
-    /// What memory outside coreslot is made of, on this Mac. It reads the process table only.
-    func scanOutside() {
+    /// What memory outside coreslot is made of, on this Mac. It reads the process table only, off
+    /// the main actor; a list that comes back once the popover has closed or opened again is dropped.
+    func scanOutside() async {
         guard let doc = document else { return }
-        let list = scanned(doc)
+        let (loop, feed, docker) = (outsideLoop, feed, MemoryBar.docker(dockerShown) != nil)
+        let list = await Self.offMain(feed, doc, docker)
+        guard loop == outsideLoop else { return }
         (outside, outsideUnread) = (list, list == nil)
         quitting.keep(Set(list?.rows.map(\.app.processIdentifier) ?? []))
     }
 
-    private func scanned(_ doc: StatusDocument) -> OutsideList? {
-        let apps = feed.apps()
-        return OutsideScan(table: feed.processTable, apps: { apps })
-            .scan(holds: doc.holds, tickets: doc.tickets, dockerVMPresent: MemoryBar.docker(dockerShown) != nil)
+    @concurrent private nonisolated static func offMain(_ feed: Feed, _ doc: StatusDocument, _ dockerVMPresent: Bool) async -> sending OutsideList? {
+        scan(feed, doc, dockerVMPresent)
+    }
+
+    private nonisolated static func scan(_ feed: Feed, _ doc: StatusDocument, _ dockerVMPresent: Bool) -> sending OutsideList? {
+        OutsideScan(table: feed.processTable, apps: feed.apps).scan(holds: doc.holds, tickets: doc.tickets, dockerVMPresent: dockerVMPresent)
     }
 
     /// The job check read again when the person answers, against the reading then: the list may
     /// be 5 s old. An app no longer listed is left to `Quitting`'s `isTerminated`.
     private func runsNoJob(_ row: OutsideList.Row) -> Bool {
-        let refused: String? = if let doc = document, let list = scanned(doc) {
+        let refused: String? = if let doc = document, let list = Self.scan(feed, doc, MemoryBar.docker(dockerShown) != nil) {
             list.rows.first { $0.app.processIdentifier == row.app.processIdentifier }?.runsJobs == true ? "\(row.name) now runs a coreslot job: it was not quit." : nil
         } else {
             "The process table could not be read: \(row.name) was not quit."
@@ -59,7 +66,7 @@ extension Store {
         // Force Quit is offered 10 s on, if the popover is open then.
         Task {
             try? await Task.sleep(for: .seconds(Quitting.forceAfter))
-            if outsideLoop != nil { scanOutside() }
+            if outsideLoop != nil { await scanOutside() }
         }
     }
 
@@ -111,7 +118,6 @@ struct OutsideListView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(OutsideList.header(outsideMiB: outsideMiB)).font(.callout.weight(.semibold)).monospacedDigit()
             if let next { Text(next.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if store.outsideUnread { Text("The process table could not be read.").foregroundStyle(.secondary) }
             if let list = store.outside {
@@ -162,7 +168,6 @@ struct OutsideListView: View {
         .font(.caption)
     }
 }
-
 
 private struct OutsideRowView: View {
     let row: OutsideList.Row

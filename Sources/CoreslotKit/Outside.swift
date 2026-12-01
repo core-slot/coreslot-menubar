@@ -201,9 +201,6 @@ package struct OutsideList {
         names.count < 2 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names.last!
     }
 
-    /// "Outside coreslot 14.4 GiB"; Docker's VM is not in it.
-    package static func header(outsideMiB: Int64) -> String { "Outside coreslot \(Formatting.gib(outsideMiB))" }
-
     /// When the ticket `head` names needs more than `room_mib` (unclamped): "Next in line, lint,
     /// needs 11.9 GiB; 2.0 GiB is free: 9.9 GiB short." Keys and their difference only: it says
     /// nothing about when the job starts.
