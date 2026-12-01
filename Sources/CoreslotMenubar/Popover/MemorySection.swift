@@ -3,7 +3,7 @@ import SwiftUI
 struct MemorySection: View {
     let model: MemoryModel
     let store: Store
-    /// Points at the Docker block, for a click on the bar's Docker part or its legend item.
+    /// Opens the Docker block, for a click on the bar's Docker part or its legend item.
     var showDocker: () -> Void = {}
     /// The list open under the bar, one at a time: coreslot's block split by job, or what outside
     /// is made of. Closed by a second click, by Escape, or with the popover, and not remembered.
@@ -63,7 +63,7 @@ struct MemorySection: View {
                                 .buttonStyle(.plain)
                                 .accessibilityHint(open == .outside ? "Hides what it is made of" : "Shows what it is made of")
                         } else if item.kind == .docker {
-                            Button(action: showDocker) { swatch }.buttonStyle(.plain).accessibilityHint("Points at the Docker block")
+                            Button(action: showDocker) { swatch }.buttonStyle(.plain).accessibilityHint("Opens the Docker block")
                         } else {
                             swatch
                         }

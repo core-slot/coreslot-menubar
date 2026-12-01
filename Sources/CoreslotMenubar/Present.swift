@@ -37,6 +37,8 @@ enum Present {
         var byJob = false
         /// The outside list open.
         var outside = false
+        /// The Docker block open.
+        var dockerOpen = false
         /// Machines in Settings: over `ssh`, test-host is unreachable, lab-host asks for a key,
         /// any other answers with this variant's document.
         var hosts: [String] = []
@@ -94,16 +96,26 @@ enum Present {
         }, result: exit3),
         .init(name: "many", change: many),
         .init(name: "unchecked", readable: false),
-        // A container job and a plain one beside Docker's VM: the main bar's Docker part and the block.
+        // A container job and a plain one beside Docker's VM: the main bar's Docker part and the
+        // block, closed, then open.
         .init(name: "docker", fixture: "v2-docker", docker: { _ in }),
+        .init(name: "docker-open", fixture: "v2-docker", docker: { _ in }, dockerOpen: true),
         .init(name: "docker-many", docker: { raw in
             edit(&raw, "docker") { d in
                 d["containers"] = (1...12).map { ["id": String(format: "%064x", $0), "name": "service-\($0)-1", "image": "registry/service-\($0):1.\($0)", "project": "shop", "usage_mib": $0 * 90, "limit_mib": 16009] as [String: Any] }
             }
-        }),
-        .init(name: "docker-other-engine", docker: { edit(&$0, "docker") { $0["state"] = "other_engine" } }),
+        }, dockerOpen: true),
+        .init(name: "docker-other-engine", docker: { edit(&$0, "docker") { $0["state"] = "other_engine" } }, dockerOpen: true),
         .init(name: "docker-not-running", docker: { edit(&$0, "docker") { d in
             d["state"] = "not_running"
+            d["free_est_mib"] = NSNull()
+            d["containers"] = [Any]()
+            d["vm"] = ["mem_mib": NSNull(), "identified": false, "footprint_mib": NSNull()]
+        } }, dockerOpen: true),
+        // A state other than ok, closed: its words stay on the line.
+        .init(name: "docker-no-answer", docker: { edit(&$0, "docker") { d in
+            d["state"] = "no_reading"
+            d["reason"] = "deadline"
             d["free_est_mib"] = NSNull()
             d["containers"] = [Any]()
             d["vm"] = ["mem_mib": NSNull(), "identified": false, "footprint_mib": NSNull()]
@@ -234,7 +246,7 @@ enum Present {
                 await store.readOnce()
                 variant.seed?(store)
                 show(PopoverView(store: store, openTimeline: {}).environment(\.revealsRowActions, true).environment(\.opensByJob, variant.byJob)
-                    .environment(\.opensOutside, variant.outside),
+                    .environment(\.opensOutside, variant.outside).environment(\.opensDocker, variant.dockerOpen),
                      kind: "popover", name: name, at: i)
             }
             try? await Task.sleep(for: .milliseconds(500))
