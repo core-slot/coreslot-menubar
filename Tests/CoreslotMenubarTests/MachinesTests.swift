@@ -92,15 +92,20 @@ private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot
         #expect(store.miniatures.first?.mini.name == "This Mac")
     }
 
-    // The guard's own test: a `coreslot` the remote PATH line finds outside `bin/` stops the rig.
+    // The guard's own test: a `coreslot` the received string's PATH line finds outside `bin/`
+    // stops the rig, whether it was moved there or that line puts its directory first.
     // Mutation: compare `found` with any non-empty path; the rig runs the stray coreslot, red.
-    @Test func aCoreslotOutsideTheRigStopsIt() async throws {
+    // Mutation: evaluate the guard's own copy of the app's PATH line, not the received one; the
+    // string that puts `~/.local/bin` first runs the stray coreslot, red.
+    @Test(arguments: [(true, remote), (false, #"PATH="$HOME/.local/bin:$PATH"; coreslot"#)])
+    func aCoreslotOutsideTheRigStopsIt(moved: Bool, line: String) async throws {
         let rig = try Rig()
         let stray = rig.dir.appending(path: "home/.local/bin")
         try FileManager.default.createDirectory(at: stray, withIntermediateDirectories: true)
-        try FileManager.default.moveItem(at: rig.dir.appending(path: "bin/coreslot"), to: stray.appending(path: "coreslot"))
+        let fake = rig.dir.appending(path: "bin/coreslot")
+        try moved ? FileManager.default.moveItem(at: fake, to: stray.appending(path: "coreslot")) : FileManager.default.copyItem(at: fake, to: stray.appending(path: "coreslot"))
         let r = await rig.runner.run(rig.ssh, ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2",
-                                               "--", "test-host", remote + " status --json"], environment: nil, timeout: .seconds(10))
+                                               "--", "test-host", line + " status --json"], environment: nil, timeout: .seconds(10))
         #expect(r.exitCode == 99 && r.stdout.isEmpty)
     }
 
@@ -149,8 +154,8 @@ private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot
     }
 
     // A descendant that keeps stdout and stderr open, as a connection master does, must not hold
-    // the result until the deadline. Mutation: drain to EOF again (`readUntil` returns `giveUp`);
-    // the read waits out its 15 s, red.
+    // the result until the deadline. Mutation: read to EOF after the exit (a 100 ms poll whatever
+    // `done` in `Runner.drain`); the result waits for the deadline, red.
     @Test func aLingeringChildDoesNotHoldTheResult() async throws {
         let rig = try Rig()
         let store = rig.store()
@@ -216,11 +221,13 @@ private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot
         #expect(live.waiting[0].state == "Cancelling on test-host…" && live.waiting.allSatisfy { $0.menu.isEmpty && !$0.movable })
         #expect(live.running.allSatisfy { $0.menu.isEmpty && !$0.stoppable && $0.quiet == "waiting for test-host" } && live.watch.blocked)
         await store.hostReader.act(.mark(quiet: true, b, on: true), on: "test-host")
+        #expect(detail(store)?.failure == "The mark on test-host was not sent: another action is running there")
         await first.value
         #expect(rig.coreslotCalls == ["cancel \(a)"])
     }
 
-    // Mutation: a 10 min staleness gate; the minute-old reading still acts, red.
+    // Mutation: a 10 min staleness gate; the minute-old reading still acts, red. Mutation: set no
+    // note when the gate refuses after the confirmation; nothing says why, red.
     @Test func aReadingOlderThan60sDisablesActions() async throws {
         let rig = try Rig()
         let (store, doc) = await read(rig)
@@ -229,6 +236,22 @@ private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot
         #expect(detail(store)?.running.allSatisfy { $0.menu.isEmpty && !$0.reserve.offered } == true)
         await store.hostReader.act(.stop(CoreslotID(doc.holds[0].id)!), on: "test-host")
         #expect(rig.coreslotCalls.isEmpty && rig.sshCalls.count == 1)
+        #expect(detail(store)?.failure == "The stop on test-host was not sent: its data is from 1 min ago")
+    }
+
+    // A reading that turns 60 s old while the popover stays open is seen without another change.
+    // Mutation: drop `tick &+= 1` from the open loop; no observer hears of it, red.
+    @Test func aReadingTurningOldIsSeenWhileOpen() async throws {
+        let rig = try Rig()
+        let (store, _) = await read(rig)
+        store.hostReader.machines["test-host"]?.due = .distantFuture // no read to change it instead
+        store.hostReader.setOpen(true)
+        defer { store.hostReader.setOpen(false) }
+        rig.advance(61)
+        let heard = Heard()
+        withObservationTracking { _ = store.hostReader.blocked("test-host") } onChange: { heard.it.withLock { $0 = true } }
+        await waitFor("a change observed") { heard.it.withLock { $0 } }
+        #expect(store.hostReader.blocked("test-host") == "data from 1 min ago")
     }
 
     // An older coreslot there answers 64. Mutation: end the stop's words as the others' ("update
@@ -251,5 +274,17 @@ private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot
         let (store, _) = await read(rig)
         await store.hostReader.act(.cancel(CoreslotID("01794600000000000000-0000099999-000001")!), on: "test-host")
         #expect(rig.coreslotCalls.isEmpty && rig.sshCalls.count == 1)
+        #expect(detail(store)?.failure == "The cancel on test-host was not sent: the job is no longer in its reading")
+    }
+
+    // Other machines stay within reach whatever this Mac's reading is. Mutation: no miniatures
+    // without a live reading here (`document != nil` in `miniatures`' guard); red.
+    @Test func machinesShowWithoutThisMacsCoreslot() async throws {
+        let rig = try Rig()
+        let (store, _) = await read(rig)
+        await store.ingest(.problem(.notFound))
+        #expect(store.miniatures.map(\.mini.line) == ["coreslot was not found", "3 running · 3 waiting · 4.6 GiB free of 48 GiB · 0 s ago"])
     }
 }
+
+private final class Heard: Sendable { let it = Mutex(false) }

@@ -18,8 +18,10 @@ auth) echo "$host: Permission denied (publickey,password)." >&2; exit 255 ;;
 sleep) exec sleep 30 ;;
 slow) sleep 1 ;;
 esac
-# Never a coreslot outside this rig: the remote string's own PATH line must find the fake.
-found=$(env -i HOME="$dir/home" PATH="$dir/bin:/usr/bin:/bin" sh -c 'PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; command -v coreslot')
+# Never a coreslot outside this rig: the PATH line the remote string carries, the part before its
+# first "; coreslot ", must find the fake. A string without one stops here too.
+found= prefix=${remote%%; coreslot *}
+[ "$prefix" != "$remote" ] && found=$(env -i HOME="$dir/home" PATH="$dir/bin:/usr/bin:/bin" sh -c "$prefix; command -v coreslot")
 if [ "$found" != "$dir/bin/coreslot" ]; then
     echo "fake-ssh: coreslot resolves to '$found', outside the rig" >&2
     exit 99

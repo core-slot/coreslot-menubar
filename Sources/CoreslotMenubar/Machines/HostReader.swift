@@ -26,6 +26,9 @@ final class HostReader {
     @ObservationIgnored private let feed: Feed
     @ObservationIgnored private var reads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
+    /// Counts the open popover's seconds: `blocked` reads it, so a reading that turns 60 s old
+    /// disables the actions it shows without waiting for another change.
+    private var tick = 0
 
     init(feed: Feed) { self.feed = feed }
 
@@ -45,6 +48,7 @@ final class HostReader {
         loop = !open ? nil : Task { [weak self] in
             while !Task.isCancelled, let self {
                 for h in hosts where machines[h].map({ $0.due.map { now >= $0 } ?? true }) == true { read(h) }
+                tick &+= 1
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -71,11 +75,16 @@ final class HostReader {
     /// there, its last reading is at most 60 s old, and every id it carries is in that reading;
     /// then reads it at once and 5 s later. Nothing is retried. The gate is a convenience against
     /// a double click and old figures: it refuses nothing coreslot would not, and a terminal can
-    /// run the same command; on that host coreslot checks what it needs.
+    /// run the same command; on that host coreslot checks what it needs. Not sent, it says why
+    /// under the lists for 10 s: the gate is checked after the confirmation, which can take long.
     func act(_ action: CoreslotAction, on host: String) async {
-        guard let doc = machines[host]?.state.document, blocked(host) == nil,
-              action.ids.allSatisfy({ id in doc.holds.contains { $0.id == id.description } || doc.tickets.contains { $0.id == id.description } })
-        else { return Log.actions.say("\(action.argv[0]) on \(SafeText.display(host)): not sent") }
+        guard let m = machines[host] else { return Log.actions.say("\(action.argv[0]) on \(SafeText.display(host)): not sent, not in Settings") }
+        let known = { (id: CoreslotID) in m.state.document.map { d in d.holds.contains { $0.id == id.description } || d.tickets.contains { $0.id == id.description } } == true }
+        if let why = gate(host)?.why ?? (action.ids.allSatisfy(known) ? nil : "the job is no longer in its reading") {
+            let text = Words.notSent(action, host: host, why: why)
+            machines[host]?.note = (text, now.addingTimeInterval(10))
+            return Log.actions.say(text)
+        }
         machines[host]?.acting = (action, "\(action.word) on \(SafeText.display(host))…")
         let outcome = await perform(action, via: .ssh(host: host, ssh: feed.ssh), runner: feed.runner)
         guard machines[host] != nil else { return } // removed meanwhile: it ends into nothing
@@ -88,12 +97,16 @@ final class HostReader {
     }
 
     /// Why actions on `host` are disabled now, or nil: one runs there, or no reading is under 60 s old.
-    func blocked(_ host: String) -> String? {
+    func blocked(_ host: String) -> String? { gate(host)?.shown }
+
+    /// Why actions on `host` wait: as the detail shows it, and as an action not sent says it.
+    private func gate(_ host: String) -> (shown: String, why: String)? {
+        _ = tick
         guard let m = machines[host] else { return nil }
-        if m.acting != nil { return "waiting for \(SafeText.display(host))" }
-        guard let at = m.state.readAt else { return "not read yet" }
-        let age = now.timeIntervalSince(at)
-        return age > 60 ? "data from \(Formatting.duration(age)) ago" : nil
+        if m.acting != nil { return ("waiting for \(SafeText.display(host))", "another action is running there") }
+        guard let at = m.state.readAt, m.state.document != nil else { return ("not read yet", "it has not been read yet") }
+        let age = now.timeIntervalSince(at), ago = Formatting.duration(age) + " ago"
+        return age > 60 ? ("data from \(ago)", "its data is from \(ago)") : nil
     }
 
     #if DEBUG

@@ -164,6 +164,26 @@ func temporaryDirectory() throws -> URL {
         #expect(r.stderr == Data("err\n".utf8))
     }
 
+    // A child gone with 256 KiB, more than a pipe holds, still unread, and a descendant holding the
+    // write end: every byte, at once. A socket stands in for the pipe so the bytes fit before the
+    // read starts, which makes the drain's late wake-up certain rather than a race.
+    // Mutation: stop at the exit without draining what is buffered (`if done { break }` before the
+    // poll); nothing is read, red. Mutation: read to EOF after the exit (a 100 ms poll whatever
+    // `done`); it waits for `giveUp`, red.
+    @Test func afterTheExitWhatIsBufferedIsAllReadAndNoMore() throws {
+        var fds: [Int32] = [-1, -1], size: Int32 = 1 << 20
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        defer { close(fds[1]) }
+        for (fd, opt) in [(fds[1], SO_SNDBUF), (fds[0], SO_RCVBUF)] { setsockopt(fd, SOL_SOCKET, opt, &size, socklen_t(MemoryLayout<Int32>.size)) }
+        _ = fcntl(fds[1], F_SETFL, O_NONBLOCK) // a short write fails the test instead of hanging it
+        let bulk = [UInt8](repeating: 7, count: 256 << 10)
+        try #require(bulk.withUnsafeBytes { write(fds[1], $0.baseAddress, $0.count) } == bulk.count)
+        let start = ContinuousClock.now
+        let got = Runner.drain(fds[0], exited: { true }, giveUp: start + .seconds(3), limit: 1 << 20)
+        #expect(ContinuousClock.now - start < .seconds(1))
+        #expect(got.count == bulk.count)
+    }
+
     // Mutation: ignore `environment` (pass the app's own alone); red.
     @Test func theEnvironmentIsLaidOverTheAppsOwn() async {
         let r = await Runner.process.run(

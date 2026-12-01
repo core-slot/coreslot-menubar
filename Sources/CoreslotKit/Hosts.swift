@@ -97,6 +97,11 @@ extension CoreslotAction {
 }
 
 extension Words {
+    /// An action kept back after its confirmation: "The cancel on test-host was not sent: <why>".
+    package static func notSent(_ action: CoreslotAction, host: String, why: String) -> String {
+        "The" + action.noun.dropFirst(3) + " on \(SafeText.display(host)) was not sent: \(why)"
+    }
+
     /// How an action on `host` ended, or with `action` nil a read; nil when it was done. Every
     /// line from `ssh` or coreslot is escaped.
     package static func remote(_ o: ActionOutcome, host: String, action: CoreslotAction?) -> String? {

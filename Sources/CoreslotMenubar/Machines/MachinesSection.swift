@@ -2,7 +2,8 @@ import CoreslotKit
 import SwiftUI
 
 extension Store {
-    /// This Mac first, then each host of Settings; none while that list is empty.
+    /// This Mac first, then each host of Settings; none while that list is empty. Drawn whatever
+    /// this Mac's reading is: not found, a problem or notices alone give This Mac's failure line.
     var miniatures: [(host: String?, mini: Miniature)] {
         guard !hostNames.isEmpty else { return [] }
         let failure: String? = switch reading {
@@ -26,6 +27,7 @@ struct MachinesSection: View {
     var body: some View {
         let minis = store.miniatures
         if !minis.isEmpty {
+            Divider()
             VStack(alignment: .leading, spacing: 6) {
                 Text("Machines").font(.subheadline.weight(.semibold))
                 ForEach(Array(minis.enumerated()), id: \.offset) { _, item in
@@ -34,7 +36,6 @@ struct MachinesSection: View {
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
-            Divider()
         }
     }
 }

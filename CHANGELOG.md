@@ -41,7 +41,8 @@ All notable changes to this project are recorded here. The format follows
 ### Fixed
 
 - A command's result no longer waits for a process it left behind with its output open, such as
-  an `ssh` connection master: it arrives a quarter second after the command exits.
+  an `ssh` connection master: it arrives once the command has exited and everything it wrote has
+  been read.
 
 ## v0.1.1 (2026-11-13)
 

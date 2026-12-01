@@ -26,6 +26,7 @@ struct PopoverView: View {
         // Another machine's detail while it is in Settings; this Mac's otherwise.
         let host = store.shownHost.flatMap { store.hostReader.machines[$0] == nil ? nil : $0 }
         let model = host.map(store.popover(host:)) ?? store.popover
+        let here: PopoverModel.Live? = if host == nil, case .live(let l) = model.body { l } else { nil }
         VStack(alignment: .leading, spacing: 0) {
             HeaderView(model: model, openTimeline: openTimeline, host: host) { store.shownHost = nil }
             if let host { HostLine(store: store, host: host) }
@@ -50,14 +51,20 @@ struct PopoverView: View {
                 WatchLineView(line: live.watch, store: store)
                 Divider()
                 ListsSection(store: store, live: live)
-                if host == nil { here(live) }
+                if let here { local(here) }
+            }
+            // Whatever this Mac's reading is, so the other machines stay within reach.
+            if host == nil { MachinesSection(store: store) }
+            if let here {
+                Divider()
+                FooterView(totals: here.totals, openTimeline: openTimeline)
             }
         }
         .frame(width: 400)
     }
 
-    /// This Mac's alone: Docker, the last 30 minutes, the machines, the footer.
-    @ViewBuilder private func here(_ live: PopoverModel.Live) -> some View {
+    /// This Mac's alone: Docker and the last 30 minutes.
+    @ViewBuilder private func local(_ live: PopoverModel.Live) -> some View {
         Divider()
         let dockerModel = DockerModel(store.dockerShown)
         if !dockerModel.isEmpty {
@@ -68,9 +75,6 @@ struct PopoverView: View {
             Divider()
         }
         RecentStrip(model: live.strip)
-        Divider()
-        MachinesSection(store: store)
-        FooterView(totals: live.totals, openTimeline: openTimeline)
     }
 }
 
