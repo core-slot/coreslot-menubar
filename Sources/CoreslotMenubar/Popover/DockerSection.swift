@@ -34,10 +34,6 @@ struct DockerSection: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let split = model.split {
-            Text(split).font(.callout).foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-        }
-        if let grow = model.grow { Text(grow).font(.callout).foregroundStyle(.secondary).monospacedDigit() }
         if !model.bar.isEmpty {
             let total = Double(max(1, model.bar.reduce(0) { $0 + $1.mib }))
             Sketch { context, size in
@@ -62,6 +58,10 @@ struct DockerSection: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .monospacedDigit()
+            if model.bar.contains(where: { $0.kind == .vm }) {
+                Text("The VM itself: memory Linux keeps for its file cache and kernel, not yet given back to the Mac.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         if let free = model.freeInVM { Text(free).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
         if let note = model.note, note != model.headline {
@@ -88,7 +88,8 @@ struct DockerSection: View {
     private static func color(_ kind: DockerModel.Part.Kind) -> Color {
         switch kind {
         case .containers: Palette.docker
-        case .notReserved: Color.primary.opacity(0.07)
+        case .vm: Palette.docker.opacity(0.4)
+        case .mayTake: Color.primary.opacity(0.07)
         }
     }
 }
