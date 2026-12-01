@@ -42,6 +42,9 @@ package struct DockerModel: Equatable, Sendable {
     /// (turned off, or not for this machine): the block is not drawn.
     package var isEmpty: Bool { onMac == nil && bar.isEmpty && rows.isEmpty && note == nil && warnings.isEmpty }
 
+    /// The block's one line, shown closed too: the figure, or the state's words when there is none.
+    package var headline: String? { onMac ?? note }
+
     package init(_ reading: DockerReading?) {
         switch reading {
         case nil, .unsupported?: return
