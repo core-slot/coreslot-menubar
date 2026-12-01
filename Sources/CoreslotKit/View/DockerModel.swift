@@ -61,9 +61,10 @@ package struct DockerModel: Equatable, Sendable {
             let g = Formatting.gib
             let footprint = s.vm.identified ? s.vm.footprintMiB : nil
             let containers = s.containers.reduce(0) { $0 + $1.usageMiB }
-            // `gib` clamps at 0: containers may report more than the footprint.
-            split = footprint.map {
-                "of which containers about \(g(containers)); the VM itself about \(g($0 - containers)): Linux's file cache and memory not yet given back to the Mac"
+            // None when the containers report more than the footprint: the line would contradict itself.
+            split = footprint.flatMap { f in
+                containers > f ? nil
+                    : "of which containers about \(g(containers)); the VM itself about \(g(f - containers)): Linux's file cache and memory not yet given back to the Mac"
             }
             switch (footprint, s.vm.memMiB) {
             case (let f?, let mem?):

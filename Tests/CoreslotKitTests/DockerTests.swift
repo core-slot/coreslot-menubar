@@ -45,8 +45,9 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
         #expect(m.onMac == "On the Mac 5.5 GiB of a 12.0 GiB VM" && m.grow == "may still take 6.5 GiB more of the Mac")
         // Containers report more than the VM has: cut to it.
         #expect(m.bar.map(\.mib) == [12288, 0])
-        // Mutation: no clamp at 0 (it is `Formatting.gibNumber`'s); "about -14.0 GiB", red.
-        #expect(m.split?.contains("; the VM itself about 0.0 GiB: ") == true)
+        // Containers about 19.5 GiB of a 5.5 GiB footprint would contradict itself: no split line.
+        // Mutation: no hide (the line with the VM itself about 0.0 GiB); red.
+        #expect(m.split == nil)
     }
 
     // Mutation: show the footprint when `identified` is false; red.
