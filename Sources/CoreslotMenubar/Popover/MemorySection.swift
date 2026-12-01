@@ -51,7 +51,7 @@ struct MemorySection: View {
                             .contentShape(Rectangle()).onTapGesture { p in
                                 let kind = Self.kind(at: p.x / max(1, g.size.width), segments)
                                 switch kind {
-                                case .used?, .reserved?, .hold?, .holdReserved?: byJob.toggle()
+                                case .used?, .reserved?, .hold?, .holdReserved?: toggleByJob()
                                 default: if let b = block(kind) { barClicked(b) }
                                 }
                             }
@@ -64,7 +64,7 @@ struct MemorySection: View {
                             Text(item.text)
                         }
                         if item.kind == .used {
-                            Button { byJob.toggle() } label: { swatch }
+                            Button { toggleByJob() } label: { swatch }
                                 .buttonStyle(.plain)
                                 .accessibilityHint(byJob ? "Hides each job's part" : "Shows each job's part")
                         } else if let b = block(item.kind) {
@@ -86,13 +86,14 @@ struct MemorySection: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
-            if byJob { JobList(jobs: model.jobs, hovered: $hovered) }
+            if byJob { JobList(jobs: model.jobs, hovered: $hovered).transition(.disclosure) }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .clipped()
         .background {
             if byJob {
-                Button("Close the list") { byJob = false }
+                Button("Close the list") { toggleByJob() }
                     .keyboardShortcut(.cancelAction)
                     .opacity(0)
                     .accessibilityHidden(true)
@@ -101,6 +102,8 @@ struct MemorySection: View {
         .onAppear { if opensByJob { (byJob, hovered) = (true, 0) } }
         .onDisappear { (byJob, hovered) = (false, nil) }
     }
+
+    private func toggleByJob() { withAnimation(Disclosures.animation(reduceMotion: reduceMotion)) { byJob.toggle() } }
 
     /// The part at this fraction of the bar's width.
     private static func kind(at x: Double, _ segments: [MemoryModel.Segment]) -> MemoryModel.Kind? {

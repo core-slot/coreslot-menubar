@@ -6,7 +6,7 @@ import Testing
     @Test(arguments: [Disclosures.Block.outside, .docker])
     func closedUntilClicked(_ block: Disclosures.Block) {
         let d = Disclosures()
-        #expect(!d[block].isOpen && d[block].state == "collapsed" && d[block].chevron == "chevron.right")
+        #expect(!d[block].isOpen && d[block].state == "collapsed" && d[block].chevronDegrees == 0)
     }
 
     // Mutation: the bar's click only opens (`if !isOpen { toggle }`); the second does not close, red.
@@ -16,7 +16,7 @@ import Testing
     func theBarTheLegendAndTheLineDriveOneState(_ block: Disclosures.Block) {
         var d = Disclosures()
         let opened = d.barClicked(block)
-        #expect(opened && d[block].isOpen && d[block].state == "expanded" && d[block].chevron == "chevron.down")
+        #expect(opened && d[block].isOpen && d[block].state == "expanded" && d[block].chevronDegrees == 90)
         #expect(!d[block == .outside ? .docker : .outside].isOpen)
         let reopened = d.barClicked(block)
         #expect(!reopened && !d[block].isOpen)
@@ -25,6 +25,11 @@ import Testing
         #expect(d == Disclosures())
         d.lineClicked(block)
         #expect(d[block].isOpen)
+    }
+
+    // Mutation: animate under Reduce Motion; red. Mutation: never animate; red.
+    @Test func reduceMotionOpensAtOnce() {
+        #expect(Disclosures.animation(reduceMotion: true) == nil && Disclosures.animation(reduceMotion: false) != nil)
     }
 
     // Mutation: drop the reset; red.

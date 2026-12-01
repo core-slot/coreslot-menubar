@@ -23,6 +23,7 @@ struct PopoverView: View {
     @State private var lit: Disclosures.Block?
     @Environment(\.opensOutside) private var opensOutside
     @Environment(\.opensDocker) private var opensDocker
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // Another machine's detail while it is in Settings; this Mac's otherwise.
@@ -43,7 +44,7 @@ struct PopoverView: View {
             case .live(let live):
                 Divider()
                 MemorySection(model: live.memory, disclosures: disclosures) { block in
-                    guard disclosures.barClicked(block) else { return }
+                    guard withAnimation(Disclosures.animation(reduceMotion: reduceMotion), { disclosures.barClicked(block) }) else { return }
                     withAnimation { lit = block }
                     Task {
                         try? await Task.sleep(for: .seconds(1))

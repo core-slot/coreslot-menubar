@@ -96,10 +96,11 @@ struct OutsideSection: View {
                 Text(OutsideList.figure(outsideMiB: model.outsideMiB, shortMiB: model.next?.shortMiB)).font(.callout.weight(.semibold)).monospacedDigit()
             }
             if disclosures.outside.isOpen {
-                OutsideListView(store: store, outsideMiB: model.outsideMiB, next: model.next, dismiss: { dismiss() })
+                OutsideListView(store: store, outsideMiB: model.outsideMiB, next: model.next, dismiss: { dismiss() }).transition(.disclosure)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(Palette.fill(.outside).opacity(highlighted ? 0.15 : 0))

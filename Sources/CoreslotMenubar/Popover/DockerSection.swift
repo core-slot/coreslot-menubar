@@ -25,9 +25,10 @@ struct DockerSection: View {
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).accessibilityLabel("with warnings")
                 }
             }
-            if disclosures.docker.isOpen { content }
+            if disclosures.docker.isOpen { VStack(alignment: .leading, spacing: 4) { content }.transition(.disclosure) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(Palette.docker.opacity(highlighted ? 0.15 : 0))
