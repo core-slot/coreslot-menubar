@@ -31,6 +31,8 @@ enum Present {
         var readable = true
         /// Two hours of made-up record before the queue's moment, for the timeline's look.
         var night = false
+        /// What the app was doing when the popover is shown: actions pending, a field open.
+        var seed: (@MainActor @Sendable (Store) -> Void)?
 
         /// The 0.7.0 document is the queue fixture with keys removed; its record is the queue's.
         var telemetry: String { fixture == "0.7.0" ? "queue" : fixture }
@@ -100,11 +102,35 @@ enum Present {
         } }),
         .init(name: "night", night: true),
         .init(name: "record-off-night", record: .looksOff, night: true),
+        .init(name: "busy", fixture: "v2-busy"),
+        .init(name: "reserve-states", fixture: "v2-busy", seed: { s in
+            guard let holds = s.document?.holds, holds.count == 3 else { return }
+            let clamped = ReserveField(holds[1]).clamp(256)
+            s.editing = ReserveEdit(name: holds[1].name, mib: clamped.mib, text: Formatting.gibNumber(clamped.mib), message: clamped.message)
+            s.reserves = [holds[0].name: ReserveAsk(mib: 4096, phase: .notTaken), holds[2].name: ReserveAsk(mib: 5632, phase: .sending)]
+            s.failure = (ReserveField.tooOld(host: nil), s.now.addingTimeInterval(3600))
+        }),
+        // No quiet job, so each ticket's own reason shows; web@app dragged over the gap above api:build.
+        .init(name: "queue-v2", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = false } }, seed: { s in
+            guard let t = s.document?.tickets, t.count == 3 else { return }
+            s.drag = (t[2].id, 1, false)
+        }),
+        .init(name: "quiet", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = $0["label"] as? String != "check@web-app" } }),
+        .init(name: "watch-observe", fixture: "v2-busy", change: {
+            edit(&$0, "watch") { $0.merge(["mode": "observe", "level": "red", "protecting": false, "reason": "observe mode logs what it would stop and stops nothing"]) { $1 } }
+        }),
+        .init(name: "watch-nobody", fixture: "v2-busy", change: {
+            edit(&$0, "holds") { $0["no_stop"] = true }
+            edit(&$0, "watch") { w in
+                w.merge(["level": "red", "protecting": false, "next_victim": "",
+                         "reason": "a round can stop no running command: each is the oldest, still learning, never stopped or marked do-not-stop"]) { $1 }
+            }
+        }),
     ]
 
     /// The confirmations and a refusal, over the queue fixture. An alert draws only while it runs
     /// modally, so one may be named per launch, and it is shown after every other window.
-    static let alerts = ["alert-stop", "alert-cancel", "alert-refused"]
+    static let alerts = ["alert-stop", "alert-cancel", "alert-refused", "alert-start"]
 
     /// Settings over the queue; nil is launch at login as this copy finds it.
     static let settings: [String: LoginItem.State?] = [
@@ -127,11 +153,11 @@ enum Present {
     static func runIfAsked(_ args: [String]) -> Bool {
         guard let list = value("--present", args) else { return false }
         let fixtures = fixturesDirectory(args)
-        let chosen = list == "all" ? variants.map(\.name) + ["icons"] + timelines + settings.keys.sorted() : list.split(separator: ",").map(String.init)
+        let chosen = list == "all" ? variants.map(\.name) + ["icons", "chips"] + timelines + settings.keys.sorted() : list.split(separator: ",").map(String.init)
         if chosen.filter(alerts.contains).count > 1 { fail("name one of \(alerts.joined(separator: ", ")) per launch") }
-        for name in chosen where name != "icons" && !alerts.contains(name) && timeline(name) == nil && settings[name] == nil
+        for name in chosen where !["icons", "chips"].contains(name) && !alerts.contains(name) && timeline(name) == nil && settings[name] == nil
             && !variants.contains(where: { $0.name == name }) {
-            fail("no variant \(name); the variants are \(variants.map(\.name).joined(separator: ", ")), icons, \(alerts.joined(separator: ", ")), \(settings.keys.sorted().joined(separator: ", ")), timeline[-15m|-1h|-6h|-24h][:VARIANT] and all")
+            fail("no variant \(name); the variants are \(variants.map(\.name).joined(separator: ", ")), icons, chips, \(alerts.joined(separator: ", ")), \(settings.keys.sorted().joined(separator: ", ")), timeline[-15m|-1h|-6h|-24h][:VARIANT] and all")
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
@@ -145,6 +171,10 @@ enum Present {
             for (i, name) in chosen.enumerated() {
                 if name == "icons" {
                     show(IconBoard(), kind: "icons", name: name, at: i)
+                    continue
+                }
+                if name == "chips" {
+                    show(ChipBoard(), kind: "chips", name: name, at: i)
                     continue
                 }
                 if alerts.contains(name) { continue }
@@ -161,9 +191,11 @@ enum Present {
                     show(TimelineView(store: store, range: range, end: end).frame(width: 980, height: 760), kind: "timeline", name: name, at: i)
                     continue
                 }
-                let store = Store(feed: feed(variants.first { $0.name == name }!, fixtures: fixtures, live: false))
+                let variant = variants.first { $0.name == name }!
+                let store = Store(feed: feed(variant, fixtures: fixtures, live: false))
                 store.setVisible(.popover, true)
                 await store.readOnce()
+                variant.seed?(store)
                 show(PopoverView(store: store, openTimeline: {}).environment(\.revealsRowActions, true), kind: "popover", name: name, at: i)
             }
             try? await Task.sleep(for: .milliseconds(500))
@@ -294,6 +326,11 @@ enum Present {
         else { fail("cannot read status-queue.json in \(fixtures.path)") }
         let args = ["coreslot", "run", "--restart=yes", "--label", "build\u{202E}gpj.exe", "--", "make", "test\u{2028}all"]
         let alert = switch name {
+        case "alert-start":
+            // The busy fixture's head, while its quiet job runs.
+            if let busy = try? StatusDocument.decode(Data(contentsOf: fixtures.appending(path: "status-v2-busy.json"))), let head = busy.tickets.first {
+                Confirm.make(StartNowAlert.alert(head, mem: busy.mem, holds: busy.holds))
+            } else { fail("cannot read status-v2-busy.json in \(fixtures.path)") }
         case "alert-stop":
             Confirm.make(AlertText.stop(hold, pid: pid_t(hold.pid), facts: ProcessFacts(
                 executable: FixtureInspector.root, startSeconds: 0, arguments: args)))
@@ -537,6 +574,32 @@ private struct IconBoard: View {
                     Text(name).font(.caption).foregroundStyle(.secondary)
                     Image(nsImage: MenuBarIcon.image(for: state))
                     Image(nsImage: MenuBarIcon.image(for: state)).resizable().interpolation(.high).frame(width: 72, height: 72)
+                }
+            }
+        }
+        .padding(20)
+    }
+}
+
+/// Every waiting row's chip as the queue builds it: each reason the app knows, the quiet window's
+/// from a quiet hold, and a code it does not know.
+private struct ChipBoard: View {
+    private let chips: [(String, (text: String, tone: ReasonTone?)?)] = [
+        ("room_short", .init(reason: "room_short", roomMiB: 2048)), ("behind_head", .init(reason: "behind_head")),
+        ("behind_head too_long", .init(reason: "behind_head", noPass: "too_long")), ("behind_ticket", .init(reason: "behind_ticket")),
+        ("section_busy", .init(reason: "section_busy")), ("watch_level", .init(reason: "watch_level")),
+        ("watch_spacing", .init(reason: "watch_spacing")), ("restart_calm", .init(reason: "restart_calm")),
+        ("quiet, no quiet hold", .init(reason: "quiet")), ("idle_growing", .init(reason: "idle_growing")),
+        ("unknown", .init(reason: "vm_room_short")),
+    ].map { (name: String, w: EventLine.Waiting) in (name, WaitingRow.chip(w, needMiB: 12186, realMemory: false, ageS: 0, quiet: nil)) }
+        + [("quiet hold", WaitingRow.chip(nil, needMiB: 0, realMemory: false, ageS: 0, quiet: "Waits for check to end (quiet window)"))]
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+            ForEach(chips, id: \.0) { name, chip in
+                GridRow {
+                    Text(name).font(.caption).foregroundStyle(.secondary)
+                    if let chip { ChipView(text: chip.text, tone: chip.tone, hover: nil) }
                 }
             }
         }

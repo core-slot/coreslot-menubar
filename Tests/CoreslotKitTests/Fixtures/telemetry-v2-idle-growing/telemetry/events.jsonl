@@ -1,0 +1,2 @@
+{"attempt": 1, "e": "enqueue", "label": "web@app", "n": 1, "need_mib": 20480, "real_memory": false, "run": "1794599949999000000-43001", "ticket": "01794599950000000000-0000043001-000001-web_app", "time_ns": 1794599950000500000, "typical_s": 0, "v": 1}
+{"attempt": 1, "e": "waiting", "label": "web@app", "n": 2, "reason": "idle_growing", "room_mib": 4000, "run": "1794599949999000000-43001", "time_ns": 1794599950002000000, "v": 1}

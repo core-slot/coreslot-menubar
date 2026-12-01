@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "state_dir": "/tmp/coreslot-fixture-state",
+  "state_dir_exists": true,
+  "format": 7,
+  "format_present": true,
+  "format_understood": true,
+  "format_error": "",
+  "gen": 40,
+  "reconciled_ns": 1794599999000000000,
+  "config_error": "",
+  "config_warnings": [],
+  "degraded": null,
+  "section": {
+    "held": false,
+    "holder": null
+  },
+  "mem": {
+    "reserved_mib": 0,
+    "free_mib": 4000,
+    "machine_mib": 49152,
+    "reserve_mib": 8192,
+    "headroom_mib": 12192,
+    "room_mib": 4000
+  },
+  "watch": {
+    "level": "",
+    "excess_points": 0,
+    "protecting": false,
+    "reason": "no running jobs",
+    "next_victim": "",
+    "learning": 0,
+    "mode": "observe",
+    "mode_source": "override",
+    "mode_until_ns": 0
+  },
+  "holds": [],
+  "tickets": [
+    {
+      "name": "01794599950000000000-0000043001-000001-web_app",
+      "id": "01794599950000000000-0000043001-000001",
+      "label": "web@app",
+      "pid": 43001,
+      "need_mib": 20480,
+      "created_ns": 1794599950000000000,
+      "waited_s": 50.0,
+      "position": 1,
+      "state": "waiting",
+      "stalled": null,
+      "expected_wait_s": 0,
+      "quiet": false,
+      "no_stop": false
+    }
+  ],
+  "dead_holds": [],
+  "cancel_requests": [],
+  "start_requests": [],
+  "head": "01794599950000000000-0000043001-000001",
+  "yield": null,
+  "ignored": {
+    "queue": 0,
+    "holds": 0,
+    "cancel": 0,
+    "start": 0,
+    "order": 0
+  },
+  "observed_s": 0
+}

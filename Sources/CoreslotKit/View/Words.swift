@@ -72,6 +72,7 @@ package enum Words {
         ("room_short", "Not enough free memory", .orange), ("behind_head", "Behind the first in line", .blue),
         ("behind_ticket", "Waits its turn", .teal), ("section_busy", "Waiting for the queue", .gray), ("watch_level", "Memory is tight", .red),
         ("watch_spacing", "One at a time after memory pressure", .pink), ("restart_", "Restarting after a memory stop", .purple),
+        ("quiet", "Waits for a quiet window to end", .mint), ("idle_growing", "Memory outside coreslot is growing; starts within 5 min", .brown),
     ]
 
     /// A reason's name, for the timeline's legend; nil for a code this app does not know.
@@ -107,4 +108,4 @@ package enum Words {
 }
 
 /// A reason's colour in the legend, one of the app's system colours.
-package enum ReasonTone: Sendable { case orange, blue, teal, gray, red, pink, purple }
+package enum ReasonTone: Sendable { case orange, blue, teal, gray, red, pink, purple, mint, brown }

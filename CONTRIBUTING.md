@@ -104,9 +104,16 @@ Desktop VM on the Apple hypervisor, `docker-not-running` (the others answer
 `--docker` as a coreslot that does not know it); two hours of made-up record before the queue's moment, with waits and
 their reasons, a watchdog stop and its restart, a run past its timeout, a silence and a failed
 reading, `night`, written under the temporary directory, and the same with the record looking off,
-`record-off-night`; and `icons`, every state of the menu bar icon. `alert-stop`,
+`record-off-night`; and `icons`, every state of the menu bar icon. Over `status-v2-busy.json`:
+`busy`, the running rows' badges, timers and a reserve set by hand; `reserve-states`, the reserve
+field open with a value moved into range, a reserve sent, one not taken yet, and a coreslot too old
+to set one; `queue-v2`, each ticket's own reason and a row dragged over the queue with the "Start
+now" zone; `quiet`, two quiet jobs running and a quiet waiting job; `watch-observe`, the watchdog
+only watching at red; `watch-nobody`, every job marked do-not-stop at red. `chips` shows every
+waiting reason's chip. `alert-stop`,
 `alert-cancel` and `alert-refused` show the stop confirmation (with a command line holding hidden
-characters), the cancel confirmation and the refusal over the queue; an alert draws only while it
+characters), the cancel confirmation and the refusal over the queue, and `alert-start` the start
+now confirmation while a quiet job runs; an alert draws only while it
 runs, so name one per launch, and `all` leaves them out. `settings` shows Settings over the queue
 with launch at login as that copy of the app finds it, which outside `/Applications` is "not
 offered"; `settings-on`, `settings-approval` and `settings-off` show the service's status as

@@ -8,10 +8,12 @@ package struct RunResult: Sendable, Equatable {
     /// started or waited for otherwise (`EMFILE`, say).
     package let exitCode: Int32?
     package let stdout: Data
+    /// The first `Runner.errorLimit` bytes of stderr.
+    package let stderr: Data
     package let timedOut: Bool
 
-    package init(exitCode: Int32?, stdout: Data = Data(), timedOut: Bool = false) {
-        (self.exitCode, self.stdout, self.timedOut) = (exitCode, stdout, timedOut)
+    package init(exitCode: Int32?, stdout: Data = Data(), stderr: Data = Data(), timedOut: Bool = false) {
+        (self.exitCode, self.stdout, self.stderr, self.timedOut) = (exitCode, stdout, stderr, timedOut)
     }
 }
 
@@ -28,32 +30,41 @@ package struct Runner: Sendable {
         await body(exe, args, environment, timeout)
     }
 
-    /// A child process with stdin and stderr on /dev/null; past `timeout` it gets `SIGTERM`, then
-    /// `SIGKILL` a second later, and is always reaped. Its stdout is read until a second past
-    /// `timeout` at most, whatever the child did: a descendant that keeps the pipe open does not
+    /// A child process with stdin on /dev/null; past `timeout` it gets `SIGTERM`, then `SIGKILL` a
+    /// second later, and is always reaped. Its stdout and stderr are read until a second past
+    /// `timeout` at most, whatever the child did: a descendant that keeps a pipe open does not
     /// extend the run.
     package static let process = Runner { await spawn($0, $1, $2, $3, spawned: { _ in }) }
 
     /// Stdout keeps at most this much; the rest is read and dropped.
     static let outputLimit = 16 << 20
+    /// Stderr keeps at most this much, for its first lines; the rest is read and dropped.
+    static let errorLimit = 4 << 10
 
     static func spawn(
         _ exe: URL, _ args: [String], _ environment: [String: String]?, _ timeout: Duration,
         spawned: @Sendable (pid_t) -> Void
     ) async -> RunResult {
-        var out: [Int32] = [-1, -1]
+        var out: [Int32] = [-1, -1], err: [Int32] = [-1, -1]
         guard pipe(&out) == 0 else { return RunResult(exitCode: -errno) }
+        guard pipe(&err) == 0 else {
+            let e = errno
+            out.forEach { close($0) }
+            return RunResult(exitCode: -e)
+        }
         var env = ProcessInfo.processInfo.environment
         env.merge(environment ?? [:]) { _, new in new }
-        let (pid, error) = start(exe.path, [exe.path] + args, env.map { "\($0)=\($1)" }, stdout: out[1])
+        let (pid, error) = start(exe.path, [exe.path] + args, env.map { "\($0)=\($1)" }, stdout: out[1], stderr: err[1])
         close(out[1])
+        close(err[1])
         guard error == 0 else {
             close(out[0])
+            close(err[0])
             return RunResult(exitCode: [ENOENT, EACCES, ENOEXEC].contains(error) ? nil : -error)
         }
         spawned(pid)
 
-        let child = Child(pid: pid), outRead = out[0], giveUp = ContinuousClock.now + timeout + .seconds(1)
+        let child = Child(pid: pid), outRead = out[0], errRead = err[0], giveUp = ContinuousClock.now + timeout + .seconds(1)
         Task {
             try? await Task.sleep(for: timeout)
             guard child.signal(SIGTERM) else { return }
@@ -62,14 +73,15 @@ package struct Runner: Sendable {
         }
         return await withCheckedContinuation { (k: CheckedContinuation<RunResult, Never>) in
             let join = Join(child: child, continuation: k)
-            Thread.detachNewThread { join.stdout(drain(outRead, until: giveUp)) }
+            Thread.detachNewThread { join.stdout(drain(outRead, until: giveUp, limit: outputLimit)) }
+            Thread.detachNewThread { join.stderr(drain(errRead, until: giveUp, limit: errorLimit)) }
             Thread.detachNewThread { join.exit(child.reap()) }
         }
     }
 
     /// posix_spawn with only stdin, stdout and stderr open in the child, and default signal handling.
     /// The pid, and 0 or the error posix_spawn returned.
-    private static func start(_ path: String, _ argv: [String], _ envp: [String], stdout: Int32) -> (pid_t, Int32) {
+    private static func start(_ path: String, _ argv: [String], _ envp: [String], stdout: Int32, stderr: Int32) -> (pid_t, Int32) {
         var actions: posix_spawn_file_actions_t?
         var attr: posix_spawnattr_t?
         posix_spawn_file_actions_init(&actions)
@@ -80,7 +92,7 @@ package struct Runner: Sendable {
         }
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_adddup2(&actions, stdout, 1)
-        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+        posix_spawn_file_actions_adddup2(&actions, stderr, 2)
         var none = sigset_t(), all = sigset_t()
         sigemptyset(&none)
         sigfillset(&all)
@@ -99,8 +111,8 @@ package struct Runner: Sendable {
         return (pid, error)
     }
 
-    /// Reads `fd` to its end, or until `giveUp`.
-    private static func drain(_ fd: Int32, until giveUp: ContinuousClock.Instant) -> Data {
+    /// Reads `fd` to its end, or until `giveUp`, keeping its first `limit` bytes.
+    private static func drain(_ fd: Int32, until giveUp: ContinuousClock.Instant, limit: Int) -> Data {
         defer { close(fd) }
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 64 << 10)
@@ -110,7 +122,7 @@ package struct Runner: Sendable {
             if polled == 0 || (polled < 0 && errno == EINTR) { continue } // nothing within 100 ms
             let n = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
             if n > 0 {
-                data.append(contentsOf: buffer[0..<min(n, outputLimit - data.count)])
+                data.append(contentsOf: buffer[0..<min(n, limit - data.count)])
             } else if n == 0 || errno != EINTR {
                 return data
             }
@@ -155,22 +167,23 @@ private final class Child: Sendable {
 /// Resumes the run's continuation once stdout is drained and the child is reaped.
 private final class Join: Sendable {
     private let child: Child
-    private let state: Mutex<(out: Data?, code: Int32?, k: CheckedContinuation<RunResult, Never>?)>
+    private let state: Mutex<(out: Data?, err: Data?, code: Int32?, k: CheckedContinuation<RunResult, Never>?)>
 
     init(child: Child, continuation: CheckedContinuation<RunResult, Never>) {
         self.child = child
-        state = Mutex((nil, nil, continuation))
+        state = Mutex((nil, nil, nil, continuation))
     }
 
     func stdout(_ d: Data) { finish { $0.out = d } }
+    func stderr(_ d: Data) { finish { $0.err = d } }
     func exit(_ code: Int32) { finish { $0.code = code } }
 
-    private func finish(_ set: (inout (out: Data?, code: Int32?, k: CheckedContinuation<RunResult, Never>?)) -> Void) {
+    private func finish(_ set: (inout (out: Data?, err: Data?, code: Int32?, k: CheckedContinuation<RunResult, Never>?)) -> Void) {
         let done: (CheckedContinuation<RunResult, Never>, RunResult)? = state.withLock { s in
             set(&s)
-            guard let out = s.out, let code = s.code, let k = s.k else { return nil }
+            guard let out = s.out, let err = s.err, let code = s.code, let k = s.k else { return nil }
             s.k = nil
-            return (k, RunResult(exitCode: code, stdout: out, timedOut: child.timedOut))
+            return (k, RunResult(exitCode: code, stdout: out, stderr: err, timedOut: child.timedOut))
         }
         if let (k, result) = done { k.resume(returning: result) }
     }

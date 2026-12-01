@@ -238,7 +238,9 @@ if bad:
 PY
 
 mkdir -p "$out"
-find "$out" -maxdepth 1 \( -name 'status-*.json' ! -name 'status-0.7.0.json' -o -name 'telemetry-*' -o -name report.json \) \
+# status-0.7.0.json and the synthetic status-v2-*.json and telemetry-v2-*/ are written by hand: kept.
+find "$out" -maxdepth 1 \( -name 'status-*.json' ! -name 'status-0.7.0.json' ! -name 'status-v2-*' \
+    -o -name 'telemetry-*' ! -name 'telemetry-v2-*' -o -name report.json \) \
     -exec rm -rf {} +
 cp -R "$stage"/. "$out"/
 echo "make-fixtures: wrote $(ls "$stage" | wc -l | tr -d ' ') entries to $out"
