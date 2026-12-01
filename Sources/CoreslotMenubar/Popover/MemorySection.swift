@@ -2,14 +2,22 @@ import SwiftUI
 
 struct MemorySection: View {
     let model: MemoryModel
+    let store: Store
     /// Points at the Docker block, for a click on the bar's Docker part or its legend item.
     var showDocker: () -> Void = {}
-    /// coreslot's block split by job, with its list under the bar; closed by a second click, by
-    /// Escape, or with the popover, and not remembered.
-    @State private var byJob = false
+    /// The list open under the bar, one at a time: coreslot's block split by job, or what outside
+    /// is made of. Closed by a second click, by Escape, or with the popover, and not remembered.
+    private enum Open { case byJob, outside }
+    @State private var open: Open?
     /// The job whose row the pointer is on: its two parts are outlined on the bar.
     @State private var hovered: Int?
     @Environment(\.opensByJob) private var opensByJob
+    @Environment(\.opensOutside) private var opensOutside
+    @Environment(\.dismiss) private var dismiss
+
+    private var byJob: Bool { open == .byJob }
+
+    private func toggle(_ list: Open) { open = open == list ? nil : list }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -32,7 +40,8 @@ struct MemorySection: View {
                         GeometryReader { g in
                             Color.clear.contentShape(Rectangle()).onTapGesture { p in
                                 switch Self.kind(at: p.x / max(1, g.size.width), segments) {
-                                case .used?, .reserved?, .hold?, .holdReserved?: byJob.toggle()
+                                case .used?, .reserved?, .hold?, .holdReserved?: toggle(.byJob)
+                                case .outside?: toggle(.outside)
                                 case .docker?: showDocker()
                                 default: break
                                 }
@@ -46,9 +55,13 @@ struct MemorySection: View {
                             Text(item.text)
                         }
                         if item.kind == .used {
-                            Button { byJob.toggle() } label: { swatch }
+                            Button { toggle(.byJob) } label: { swatch }
                                 .buttonStyle(.plain)
                                 .accessibilityHint(byJob ? "Hides each job's part" : "Shows each job's part")
+                        } else if item.kind == .outside {
+                            Button { toggle(.outside) } label: { swatch }
+                                .buttonStyle(.plain)
+                                .accessibilityHint(open == .outside ? "Hides what it is made of" : "Shows what it is made of")
                         } else if item.kind == .docker {
                             Button(action: showDocker) { swatch }.buttonStyle(.plain).accessibilityHint("Points at the Docker block")
                         } else {
@@ -66,22 +79,23 @@ struct MemorySection: View {
                     .foregroundStyle(.orange)
             }
             if byJob { JobList(jobs: model.jobs, hovered: $hovered) }
-            if let largest = model.largest {
-                Text(largest).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-            }
+            if open == .outside { OutsideListView(store: store, outsideMiB: model.outsideMiB, next: model.next, dismiss: { dismiss() }) }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background {
-            if byJob {
-                Button("Close the list by job") { byJob = false }
+            if open != nil {
+                Button("Close the list") { open = nil }
                     .keyboardShortcut(.cancelAction)
                     .opacity(0)
                     .accessibilityHidden(true)
             }
         }
-        .onAppear { if opensByJob { (byJob, hovered) = (true, 0) } }
-        .onDisappear { (byJob, hovered) = (false, nil) }
+        .onAppear {
+            if opensByJob { (open, hovered) = (.byJob, 0) }
+            if opensOutside { open = .outside }
+        }
+        .onDisappear { (open, hovered) = (nil, nil) }
     }
 
     /// The part at this fraction of the bar's width.

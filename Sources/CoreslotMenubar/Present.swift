@@ -35,6 +35,8 @@ enum Present {
         var seed: (@MainActor @Sendable (Store) -> Void)?
         /// The bar split by job, the first job's parts outlined.
         var byJob = false
+        /// The outside list open.
+        var outside = false
 
         /// The 0.7.0 document is the queue fixture with keys removed; its record is the queue's.
         var telemetry: String { fixture == "0.7.0" ? "queue" : fixture }
@@ -121,6 +123,16 @@ enum Present {
         .init(name: "quiet", fixture: "v2-busy", change: { edit(&$0, "holds") { $0["quiet"] = $0["label"] as? String != "check@web-app" } }),
         // Outside, Docker's VM, coreslot split by job with check's parts outlined, free, the reserve.
         .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
+        // The outside list over a made-up process table, against lint's 3.2 GiB short; one app
+        // asked to quit 3 s ago and one 12 s ago, so "Quitting…" and "Force Quit…" show.
+        .init(name: "outside", fixture: "v2-busy", change: { edit(&$0, "tickets") { if $0["label"] as? String == "lint@web-app" { $0["need_mib"] = 8000 } } },
+              docker: { _ in }, seed: { s in
+                  s.scanOutside()
+                  for (name, ago) in [("Team Chat", 3.0), ("Code Studio", 12.0)] {
+                      guard let row = s.outside?.rows.first(where: { $0.name == name }) else { continue }
+                      _ = s.quitting.quit(row.app, alert: OutsideList.quitAlert(row, holds: [], containers: 0, vmMiB: nil), now: s.now.addingTimeInterval(-ago)) { _ in true }
+                  }
+              }, outside: true),
         // 1.3 GiB short: the reserved part cut to free memory beside the reserve, in the warning tint.
         .init(name: "bar-shortfall", fixture: "v2-busy", change: {
             edit(&$0, "mem") { $0.merge(["headroom_mib": 10000, "room_mib": -1310, "free_mib": 0, "reserved_mib": 12492]) { $1 } }
@@ -139,7 +151,7 @@ enum Present {
 
     /// The confirmations and a refusal, over the queue fixture. An alert draws only while it runs
     /// modally, so one may be named per launch, and it is shown after every other window.
-    static let alerts = ["alert-stop", "alert-cancel", "alert-refused", "alert-start"]
+    static let alerts = ["alert-stop", "alert-cancel", "alert-refused", "alert-start", "alert-quit", "alert-force-quit"]
 
     /// Settings over the queue; nil is launch at login as this copy finds it.
     static let settings: [String: LoginItem.State?] = [
@@ -205,7 +217,8 @@ enum Present {
                 store.setVisible(.popover, true)
                 await store.readOnce()
                 variant.seed?(store)
-                show(PopoverView(store: store, openTimeline: {}).environment(\.revealsRowActions, true).environment(\.opensByJob, variant.byJob),
+                show(PopoverView(store: store, openTimeline: {}).environment(\.revealsRowActions, true).environment(\.opensByJob, variant.byJob)
+                    .environment(\.opensOutside, variant.outside),
                      kind: "popover", name: name, at: i)
             }
             try? await Task.sleep(for: .milliseconds(500))
@@ -345,6 +358,13 @@ enum Present {
             Confirm.make(AlertText.stop(hold, pid: pid_t(hold.pid), facts: ProcessFacts(
                 executable: FixtureInspector.root, startSeconds: 0, arguments: args)))
         case "alert-cancel": Confirm.make(AlertText.cancel(ticket))
+        case "alert-quit", "alert-force-quit":
+            // Docker Desktop's, beside a container job and three containers; the browser's second alert.
+            if let v2 = try? StatusDocument.decode(Data(contentsOf: fixtures.appending(path: "status-v2-docker.json"))),
+               let list = OutsideScan(table: FixtureProcesses(), apps: { fixtureApps }).scan(holds: v2.holds, tickets: v2.tickets, dockerVMPresent: true),
+               let docker = list.rows.first(where: \.isDocker), let browser = list.rows.first {
+                Confirm.make(name == "alert-quit" ? OutsideList.quitAlert(docker, holds: v2.holds, containers: 3, vmMiB: 16494) : OutsideList.forceQuitAlert(browser))
+            } else { fail("cannot read status-v2-docker.json in \(fixtures.path)") }
         default: Confirm.make(AlertText.refusal(.refused(""))!.alert)
         }
         // The modal loop runs inside this task, so the main queue waits; a timer of its mode does not.
@@ -403,7 +423,8 @@ enum Present {
         // The runner is a fake: the binary only has to exist, so it is this presenter itself, never run.
         return Feed(
             find: { _ in found ? Bundle.main.executableURL : nil }, runner: runner, stateDir: telemetry, clock: clock, record: v.record,
-            inspector: FixtureInspector(readable: v.readable), signal: { _, _ in EPERM })
+            inspector: FixtureInspector(readable: v.readable), signal: { _, _ in EPERM },
+            processTable: FixtureProcesses(), apps: { fixtureApps })
     }
 
     /// Two hours of made-up record before `then`, written under the temporary directory, never a
@@ -559,6 +580,57 @@ enum Present {
 
 /// A fixture's pids are not this machine's: every hold reads as a process running the root
 /// directory, which no check accepts, so nothing is ever signalled; or, unreadable, as none.
+/// The outside list's apps over `FixtureProcesses`, with made-up names: quitting one only says so.
+@MainActor let fixtureApps: [any RunningApp] = [
+    FixtureApp(2100, "Example Browser"), FixtureApp(2200, "Code Studio"), FixtureApp(2210, "Preview Helper"), FixtureApp(2300, "Team Chat"),
+    FixtureApp(2400, "Shell Window"), FixtureApp(2500, "Docker Desktop", bundle: OutsideScan.dockerBundle, regular: false),
+    FixtureApp(2600, "Finder", bundle: "com.apple.finder"), FixtureApp(2700, "Menu Helper", regular: false),
+]
+
+private final class FixtureApp: RunningApp {
+    let processIdentifier: pid_t
+    let localizedName: String?
+    let bundleIdentifier: String?
+    let isRegular: Bool
+    let isTerminated = false
+
+    init(_ pid: pid_t, _ name: String, bundle: String? = nil, regular: Bool = true) {
+        (processIdentifier, localizedName, bundleIdentifier, isRegular) = (pid, name, bundle, regular)
+    }
+
+    func terminate() -> Bool { said("quit") }
+    func forceTerminate() -> Bool { said("force quit") }
+
+    private func said(_ what: String) -> Bool {
+        FileHandle.standardError.write(Data("fixture app \(localizedName ?? "") asked to \(what); nothing quits\n".utf8))
+        return false
+    }
+}
+
+/// A made-up process table: the busy fixture's jobs under the shell window's coalition, Docker
+/// Desktop with its VM, and the person's other processes. No real process is read.
+private struct FixtureProcesses: ProcessTable {
+    func list() -> [ProcessEntry]? {
+        let me = getuid()
+        let p = { (pid: Int32, ppid: Int32, coalition: UInt64?, mib: Int64, name: String) in
+            ProcessEntry(pid: pid, ppid: ppid, uid: me, name: name, coalition: coalition, footprint: mib << 20)
+        }
+        return [
+            p(2100, 1, 21, 1200, "Example Browser"), p(2101, 2100, 21, 800, "Helper"), p(2102, 2100, 21, 600, "Helper"), p(2103, 2100, 21, 400, "Helper"),
+            p(2200, 1, 22, 900, "Code Studio"), p(2210, 2200, 22, 200, "Preview Helper"), p(2300, 1, 23, 700, "Team Chat"),
+            p(2400, 1, 24, 120, "Shell Window"), p(2401, 2400, 24, 30, "zsh"),
+            p(41001, 2401, 24, 3174, "coreslot"), p(41002, 2401, 24, 1200, "coreslot"), p(41003, 2401, 24, 5000, "coreslot"),
+            p(41010, 2401, 24, 15, "coreslot"), p(41011, 2401, 24, 15, "coreslot"), p(41012, 2401, 24, 15, "coreslot"),
+            p(2500, 1, 25, 200, "Docker Desktop"), p(2510, 2500, 25, 300, "com.docker.backend"),
+            p(2520, 2510, 25, 16494, "com.apple.Virtualization.VirtualMachine"),
+            p(2600, 1, 26, 120, "Finder"), p(2700, 1, 27, 40, "Menu Helper"),
+            p(2801, 1, 28, 300, "node"), p(2802, 1, 29, 200, "node"), p(2803, 1, 30, 150, "node"), p(2804, 1, 31, 400, "language-server"),
+            p(2805, 1, 32, 250, "python3"), p(2806, 1, 33, 20, "git"), p(2807, 1, 34, 10, "ssh-agent"),
+            ProcessEntry(pid: 1, ppid: 0, uid: 0, name: "launchd", coalition: nil, footprint: 0),
+        ]
+    }
+}
+
 private struct FixtureInspector: ProcessInspector {
     static let root = FileID(URL(filePath: "/"))!
     let readable: Bool

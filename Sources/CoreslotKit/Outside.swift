@@ -207,21 +207,13 @@ package struct DarwinProcessTable: ProcessTable {
     package init() {}
 
     package func list() -> [ProcessEntry]? {
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
-        var procs: [kinfo_proc] = []
-        for _ in 0..<3 {
-            var size = 0
-            guard sysctl(&mib, 4, nil, &size, nil, 0) == 0 else { return nil }
-            procs = Array(repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride + 32)
-            size = procs.count * MemoryLayout<kinfo_proc>.stride
-            if sysctl(&mib, 4, &procs, &size, nil, 0) == 0 {
-                procs.removeLast(procs.count - size / MemoryLayout<kinfo_proc>.stride)
-                break
-            }
-            guard errno == ENOMEM else { return nil }
-            procs = []
-        }
-        guard !procs.isEmpty else { return nil }
+        // Room for 64 more than now; a table grown past that is read at the next scan, 5 s later.
+        var (mib, size) = ([CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0], 0)
+        guard sysctl(&mib, 4, nil, &size, nil, 0) == 0 else { return nil }
+        var procs = Array(repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride + 64)
+        size = procs.count * MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&mib, 4, &procs, &size, nil, 0) == 0, size > 0 else { return nil }
+        procs.removeLast(procs.count - size / MemoryLayout<kinfo_proc>.stride)
         let me = getuid()
         return procs.map { kp in
             let (pid, uid) = (kp.kp_proc.p_pid, kp.kp_eproc.e_ucred.cr_uid)

@@ -74,7 +74,9 @@ struct MemoryModel {
     var jobs: [JobRow] = []
     var legend: [LegendItem] = []
     var shortfall: String?
-    var largest: String?
+    /// The bar's outside part, and the next job's shortfall, for the outside list.
+    var outsideMiB: Int64 = 0
+    var next: (text: String, shortMiB: Int64)?
     var unread: String?
 }
 
@@ -255,7 +257,7 @@ extension Store {
             return .init(kind: kind, text: item.text)
         }
         m.shortfall = bar.shortfall
-        m.largest = largestProcesses(3)
+        (m.outsideMiB, m.next) = (bar.segments.first { $0.kind == .outside }?.mib ?? 0, OutsideList.next(doc))
         return m
     }
 

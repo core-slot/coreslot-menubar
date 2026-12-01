@@ -6,6 +6,8 @@ extension EnvironmentValues {
     @Entry var revealsRowActions = false
     /// Opens the bar split by job, the first job's row as if under the pointer.
     @Entry var opensByJob = false
+    /// Opens the outside list.
+    @Entry var opensOutside = false
 }
 
 /// The popover: header, memory, running, waiting, the last 30 minutes, footer.
@@ -30,7 +32,7 @@ struct PopoverView: View {
                 EmptyView()
             case .live(let live):
                 Divider()
-                MemorySection(model: live.memory) {
+                MemorySection(model: live.memory, store: store) {
                     withAnimation { dockerLit = true }
                     Task {
                         try? await Task.sleep(for: .seconds(1))

@@ -1,0 +1,160 @@
+import AppKit
+import CoreslotKit
+import SwiftUI
+
+extension NSRunningApplication: RunningApp {
+    package var isRegular: Bool { activationPolicy == .regular }
+}
+
+extension Store {
+    /// What memory outside coreslot is made of, on this Mac: scanned when the list opens, then
+    /// every 5 s while it is open, never while it is closed.
+    func scanOutside() {
+        guard let doc = document else { return }
+        let apps = feed.apps()
+        let list = OutsideScan(table: feed.processTable, apps: { apps })
+            .scan(holds: doc.holds, tickets: doc.tickets, dockerVMPresent: MemoryBar.docker(dockerShown) != nil)
+        (outside, outsideUnread) = (list, list == nil)
+        quitting.keep(Set(list?.rows.map(\.app.processIdentifier) ?? []))
+    }
+
+    /// Asks, then quits the app as the Dock does; `Quitting` reads `isTerminated` before the call.
+    func askToQuit(_ row: OutsideList.Row) {
+        let containers = if case .section(let s)? = dockerShown { s.containers.count } else { 0 }
+        let alert = OutsideList.quitAlert(row, holds: document?.holds ?? [], containers: containers, vmMiB: MemoryBar.docker(dockerShown))
+        var q = quitting
+        let called = q.quit(row.app, alert: alert, now: now) { ask($0.title, $0.message, $0.confirm) }
+        quitting = q
+        Log.actions.say("quit: \(called ? "terminate() called" : "nothing called") for \(row.name), pid \(row.app.processIdentifier)")
+        guard called else { return }
+        // Force Quit is offered 10 s on, if the list is open then.
+        Task {
+            try? await Task.sleep(for: .seconds(Quitting.forceAfter))
+            if outsideOpen { scanOutside() }
+        }
+    }
+
+    /// The second confirmation, then a force quit, while the app has not quit 10 s after Quit.
+    func askToForceQuit(_ row: OutsideList.Row) {
+        var q = quitting
+        let called = q.forceQuit(row.app, alert: OutsideList.forceQuitAlert(row), now: now) { ask($0.title, $0.message, $0.confirm) }
+        quitting = q
+        Log.actions.say("force quit: \(called ? "forceTerminate() called" : "nothing called") for \(row.name), pid \(row.app.processIdentifier)")
+    }
+}
+
+/// The list under the bar's outside part: apps largest first, against the next job's shortfall,
+/// with Quit behind a confirmation; the person's other processes; the rest. This Mac only.
+struct OutsideListView: View {
+    let store: Store
+    let outsideMiB: Int64
+    let next: (text: String, shortMiB: Int64)?
+    /// Closes the popover before an alert.
+    let dismiss: () -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(OutsideList.header(outsideMiB: outsideMiB)).font(.callout.weight(.semibold)).monospacedDigit()
+            if let next { Text(next.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if store.outsideUnread { Text("The process table could not be read.").foregroundStyle(.secondary) }
+            if let list = store.outside {
+                let rows = VStack(alignment: .leading, spacing: 3) {
+                    ForEach(list.rows, id: \.app.processIdentifier) { row in
+                        OutsideRowView(row: row, bar: next.map { list.bar(row, shortMiB: $0.shortMiB) },
+                                       offer: store.quitting.offer(row.app, now: store.now),
+                                       quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
+                    }
+                }
+                if list.rows.count > 9 { ScrollView { rows }.frame(height: 9 * 20) } else { rows }
+                Button { expanded.toggle() } label: {
+                    HStack {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2)
+                        Text(list.yours.name)
+                        Spacer(minLength: 6)
+                        Text(Formatting.gib(list.yours.mib)).monospacedDigit()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                if expanded {
+                    ForEach(list.yoursTop, id: \.name) { p in
+                        HStack {
+                            Text(p.name).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 6)
+                            Text(Formatting.gib(p.mib)).monospacedDigit()
+                        }
+                        .padding(.leading, 14)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                HStack {
+                    Text("System and other users")
+                    Spacer(minLength: 6)
+                    Text(Formatting.gib(list.remainder(outsideMiB: outsideMiB))).monospacedDigit()
+                }
+                .foregroundStyle(.secondary)
+                if let next, let covering = list.covering(shortMiB: next.shortMiB) {
+                    Divider()
+                    Text(covering).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .font(.caption)
+        .task {
+            store.outsideOpen = true
+            defer { store.outsideOpen = false }
+            while !Task.isCancelled {
+                store.scanOutside()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+}
+
+private struct OutsideRowView: View {
+    let row: OutsideList.Row
+    let bar: OutsideList.ShortBar?
+    let offer: Quitting.Offer
+    let quit: () -> Void
+    let forceQuit: () -> Void
+    @State private var hovered = false
+    @Environment(\.revealsRowActions) private var reveals
+
+    var body: some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(row.name).lineLimit(1).truncationMode(.middle)
+                if !row.also.isEmpty {
+                    Text("also " + row.also.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 6)
+            if row.runsJobs {
+                Text("runs coreslot jobs").foregroundStyle(.secondary)
+            } else if row.quits {
+                switch offer {
+                case .quitting: Text("Quitting…").foregroundStyle(.secondary)
+                case .forceQuit: Button("Force Quit…", action: forceQuit).controlSize(.mini)
+                case .quit: if hovered || reveals { Button("Quit…", action: quit).controlSize(.mini) }
+                }
+            }
+            if let bar {
+                if bar.enoughAlone { Text("enough alone").foregroundStyle(.orange) }
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.primary.opacity(0.08))
+                        Capsule().fill(.orange).frame(width: g.size.width * bar.fill)
+                    }
+                }
+                .frame(width: 36, height: 4)
+                .accessibilityHidden(true)
+            }
+            Text(Formatting.gib(row.mib)).monospacedDigit().frame(width: 52, alignment: .trailing)
+        }
+        .frame(minHeight: 17)
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+    }
+}

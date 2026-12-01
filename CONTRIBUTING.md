@@ -110,11 +110,13 @@ field open with a value moved into range, a reserve sent, one not taken yet, and
 to set one; `queue-v2`, each ticket's own reason and a row dragged over the queue with the "Start
 now" zone; `quiet`, two quiet jobs running and a quiet waiting job; `watch-observe`, the watchdog
 only watching at red; `watch-nobody`, every job marked do-not-stop at red; `bar-byjob`, the memory
-bar split by job beside Docker's VM; `bar-shortfall`, the jobs reserving more than is free. `chips` shows every
+bar split by job beside Docker's VM; `bar-shortfall`, the jobs reserving more than is free; `outside`, the outside list over a made-up
+process table, against the next job's shortfall, one app quitting and one offered Force Quit. `chips` shows every
 waiting reason's chip. `alert-stop`,
 `alert-cancel` and `alert-refused` show the stop confirmation (with a command line holding hidden
 characters), the cancel confirmation and the refusal over the queue, and `alert-start` the start
-now confirmation while a quiet job runs; an alert draws only while it
+now confirmation while a quiet job runs, `alert-quit` and `alert-force-quit` the quit confirmations
+of the outside list; an alert draws only while it
 runs, so name one per launch, and `all` leaves them out. `settings` shows Settings over the queue
 with launch at login as that copy of the app finds it, which outside `/Applications` is "not
 offered"; `settings-on`, `settings-approval` and `settings-off` show the service's status as

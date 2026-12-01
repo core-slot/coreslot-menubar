@@ -148,3 +148,76 @@ private let dockerProcesses = [
         #expect(list.bar(list.rows[1], shortMiB: 6000) == .init(fill: 1, enoughAlone: true))
     }
 }
+
+@Suite struct QuittingTests {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    private let quit = AlertText.Alert(title: "Quit Browser?", message: "", confirm: "Quit")
+    private let force = AlertText.Alert(title: "Force quit Browser?", message: "", confirm: "Force Quit")
+
+    // Mutation: call terminate() without reading isTerminated after the alert; red.
+    @Test func noCallWhenTheAppHasEnded() {
+        let app = App(100, "Browser")
+        var q = Quitting()
+        let called = q.quit(app, alert: quit, now: t0) { _ in app.isTerminated = true; return true }
+        #expect(!called && app.terminated == 0 && app.forced == 0)
+    }
+
+    // Mutation: force quit on the first alert's yes; red.
+    // Mutation: offer Force Quit as soon as Quit was asked; red at 9.9 s.
+    // Mutation: force quit without the second alert; the declined one quits, red.
+    @Test func forceQuitOnlyAfterTheSecondConfirmationAnd10s() {
+        let app = App(100, "Browser")
+        var (q, titles) = (Quitting(), [String]())
+        let yes = { (a: AlertText.Alert) in titles.append(a.title); return true }
+        #expect(q.offer(app, now: t0) == .quit)
+        let quitted = q.quit(app, alert: quit, now: t0, ask: yes)
+        #expect(quitted && app.terminated == 1 && app.forced == 0 && q.offer(app, now: t0 + 9.9) == .quitting)
+        let early = q.forceQuit(app, alert: force, now: t0 + 9.9, ask: yes)
+        #expect(!early && app.forced == 0 && q.offer(app, now: t0 + 10) == .forceQuit)
+        let declined = q.forceQuit(app, alert: force, now: t0 + 10) { _ in false }
+        #expect(!declined && app.forced == 0)
+        let forced = q.forceQuit(app, alert: force, now: t0 + 10, ask: yes)
+        #expect(forced && app.forced == 1 && titles == ["Quit Browser?", "Force quit Browser?"])
+        // Ended meanwhile: nothing is called, and Force Quit is no longer offered.
+        app.isTerminated = true
+        let late = q.forceQuit(app, alert: force, now: t0 + 20, ask: yes)
+        #expect(!late && q.offer(app, now: t0 + 20) == .quitting && app.forced == 1)
+    }
+
+    // The person takes 8 s to answer. Mutation: count the 10 s from before the alert; red at 17 s.
+    @Test func theTenSecondsCountFromTheAnswer() {
+        let app = App(100, "Browser")
+        var (q, clock) = (Quitting(), t0)
+        let called = q.quit(app, alert: quit, now: clock) { _ in clock += 8; return true }
+        #expect(called && q.offer(app, now: t0 + 17) == .quitting && q.offer(app, now: t0 + 18) == .forceQuit)
+    }
+
+    // Mutation: offer Quit to every app the list shows; Finder and this app get it, red.
+    // Mutation: list every app whatever its activation policy; the menu bar helper gets a row, red.
+    @Test func finderThisAppAndAccessoryAppsAreNeverOffered() throws {
+        let apps = [App(100, "Finder", bundle: "com.apple.finder"), App(200, "This App"), App(300, "Menu Helper", regular: false), App(400, "Browser")]
+        let list = try scan([p(100, 1, 1, 400), p(200, 1, 2, 300), p(300, 1, 3, 200), p(400, 1, 4, 100)], apps, me: 200)
+        #expect(list.rows.map(\.name) == ["Finder", "This App", "Browser"] && list.rows.map(\.quits) == [false, false, true])
+        #expect(list.yours.mib == 200)
+    }
+
+    // Mutation: count every live hold as a Docker job, not only container work; red.
+    // Mutation: leave out the coalition's other apps; red.
+    // Mutation: say "may be using it" with no hold live; red.
+    @Test func theAlertsWords() throws {
+        let entries = dockerProcesses + [p(100, 1, 7, 2000), p(110, 100, 7, 300), p(200, 1, 8, 1000)]
+        let apps = [dockerApp(), App(100, "Browser"), App(110, "Web Helper"), App(200, "Xcode", bundle: "com.apple.dt.Xcode")]
+        let list = try scan(entries, apps, vm: true)
+        let row = { (name: String) in list.rows.first { $0.name == name }! }
+        let container = try StatusDocument.decode(Fixture.data("status-v2-docker.json")).holds
+        #expect(OutsideList.quitAlert(row("Browser"), holds: [], containers: 0, vmMiB: nil) == .init(
+            title: "Quit Browser?", message: "It uses about 2.2 GiB together with Web Helper, which runs in its group. Browser may ask you to save open work first.",
+            confirm: "Quit"))
+        #expect(OutsideList.quitAlert(row("Docker Desktop"), holds: container, containers: 3, vmMiB: 5632).message
+            == "With its VM it uses about 6.0 GiB. Docker Desktop may ask you to save open work first. 1 coreslot job uses Docker; quitting it stops that job's containers. 3 containers are running.")
+        #expect(OutsideList.quitAlert(row("Xcode"), holds: try busy().holds, containers: 0, vmMiB: nil).message
+            == "It uses about 1.0 GiB. Xcode may ask you to save open work first. A coreslot job may be using it.")
+        #expect(OutsideList.quitAlert(row("Xcode"), holds: [], containers: 0, vmMiB: nil).message == "It uses about 1.0 GiB. Xcode may ask you to save open work first.")
+        #expect(OutsideList.forceQuitAlert(row("Browser")) == .init(title: "Force quit Browser?", message: "Anything not saved in it is lost.", confirm: "Force Quit"))
+    }
+}
