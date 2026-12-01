@@ -12,14 +12,19 @@ extension EnvironmentValues {
     @Entry var opensDocker = false
 }
 
-/// The popover: header, memory, running, waiting, the last 30 minutes, footer.
+extension NSScreen: ScreenFrames {}
+
+/// The popover: header, memory, running, waiting, the last 30 minutes, footer. No taller than its
+/// screen allows: past that the body between the header and the footer scrolls.
 struct PopoverView: View {
     let store: Store
     let openTimeline: () -> Void
+    /// The screen whose height caps the popover's; nil for the one its window is on.
+    var screen: (any ScreenFrames)? = nil
+    @State private var windowScreen: NSScreen?
     /// This Mac's outside and Docker blocks, closed with the popover.
     @State private var disclosures = Disclosures()
-    /// A click on the bar's part that opens a block lights it for a moment: the popover does not
-    /// scroll, so this points at it.
+    /// A click on the bar's part that opens a block lights it for a moment, to point at it.
     @State private var lit: Disclosures.Block?
     @Environment(\.opensOutside) private var opensOutside
     @Environment(\.opensDocker) private var opensDocker
@@ -33,42 +38,49 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderView(model: model, openTimeline: openTimeline, host: host) { store.shownHost = nil }
             if let host { HostLine(store: store, host: host) }
-            switch model.body {
-            case .reading:
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(20)
-            case .unavailable(let state, let fix):
-                Divider()
-                UnavailableView(state: state, fix: fix)
-            case .noticeOnly:
-                EmptyView()
-            case .live(let live):
-                Divider()
-                MemorySection(model: live.memory, disclosures: disclosures) { block in
-                    guard withAnimation(Disclosures.animation(reduceMotion: reduceMotion), { disclosures.barClicked(block) }) else { return }
-                    withAnimation { lit = block }
-                    Task {
-                        try? await Task.sleep(for: .seconds(1))
-                        withAnimation { if lit == block { lit = nil } }
-                    }
-                }
-                WatchLineView(line: live.watch, store: store)
-                Divider()
-                ListsSection(store: store, live: live)
-                if let here { local(here) }
-            }
-            // Whatever this Mac's reading is, so the other machines stay within reach.
-            if host == nil { MachinesSection(store: store) }
+            ScrollView { VStack(alignment: .leading, spacing: 0) { content(model, host: host, here: here) } }
+                .scrollBounceBehavior(.basedOnSize)
             if let here {
                 Divider()
                 FooterView(totals: here.totals, openTimeline: openTimeline)
             }
         }
         .frame(width: 400)
+        .frame(maxHeight: PopoverModel.maxHeight(on: screen ?? windowScreen ?? NSScreen.main))
+        .background(ScreenProbe { windowScreen = $0 })
         .onAppear {
             if opensOutside { disclosures.lineClicked(.outside) }
-            if opensDocker { disclosures.lineClicked(.docker) }
-        }
+            if opensDocker { disclosures.lineClicked(.docker) }        }
         .onDisappear { disclosures.popoverClosed() }
+    }
+
+    /// Between the header and the footer: what scrolls.
+    @ViewBuilder private func content(_ model: PopoverModel, host: String?, here: PopoverModel.Live?) -> some View {
+        switch model.body {
+        case .reading:
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(20)
+        case .unavailable(let state, let fix):
+            Divider()
+            UnavailableView(state: state, fix: fix)
+        case .noticeOnly:
+            EmptyView()
+        case .live(let live):
+            Divider()
+            MemorySection(model: live.memory, disclosures: disclosures) { block in
+                guard withAnimation(Disclosures.animation(reduceMotion: reduceMotion), { disclosures.barClicked(block) }) else { return }
+                withAnimation { lit = block }
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    withAnimation { if lit == block { lit = nil } }
+                }
+            }
+            WatchLineView(line: live.watch, store: store)
+            Divider()
+            ListsSection(store: store, live: live)
+            if let here { local(here) }
+        }
+        // Whatever this Mac's reading is, so the other machines stay within reach.
+        if host == nil { MachinesSection(store: store) }
     }
 
     /// This Mac's alone: outside, Docker and the last 30 minutes.
@@ -107,6 +119,40 @@ private struct HostLine: View {
         }
         .font(.caption).foregroundStyle(.secondary)
         .padding(.horizontal, 14).padding(.bottom, 6)
+    }
+}
+
+/// Hands over the screen its window is on, and again whenever the window moves to another.
+private struct ScreenProbe: NSViewRepresentable {
+    let found: @MainActor (NSScreen?) -> Void
+
+    func makeNSView(context: Context) -> Probe { Probe(found) }
+    func updateNSView(_ view: Probe, context: Context) {}
+
+    final class Probe: NSView {
+        let found: @MainActor (NSScreen?) -> Void
+        private var observer: NSObjectProtocol?
+
+        init(_ found: @escaping @MainActor (NSScreen?) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observer.map(NotificationCenter.default.removeObserver)
+            observer = window.map { w in
+                NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: w, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.report() }
+                }
+            }
+            report()
+        }
+
+        // After the update that moved it: the popover's state changes outside a view update.
+        private func report() { Task { @MainActor in found(window?.screen) } }
     }
 }
 

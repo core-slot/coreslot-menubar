@@ -42,6 +42,8 @@ enum Present {
         /// Machines in Settings: over `ssh`, test-host is unreachable, lab-host asks for a key,
         /// any other answers with this variant's document.
         var hosts: [String] = []
+        /// The visible height of the screen the popover is capped by; the window's own screen's by default.
+        var screenHeight: CGFloat?
 
         /// The 0.7.0 document is the queue fixture with keys removed; its record is the queue's.
         var telemetry: String { fixture == "0.7.0" ? "queue" : fixture }
@@ -94,17 +96,16 @@ enum Present {
             tickets[1]["label"] = "zero\u{200B}width\u{E0041}tag"
             $0["tickets"] = tickets
         }, result: exit3),
-        .init(name: "many", change: many),
+        .init(name: "many", change: { many(&$0) }),
+        // 40 waiting and 6 running jobs with every block open, under a 13-inch MacBook Air's
+        // visible height: 956 points less the 37-point menu bar beside the notch, the Dock hidden.
+        .init(name: "crowded", change: { many(&$0, tickets: 40) }, docker: twelve, byJob: true, outside: true, dockerOpen: true, screenHeight: 919),
         .init(name: "unchecked", readable: false),
         // A container job and a plain one beside Docker's VM: the main bar's Docker part and the
         // block, closed, then open.
         .init(name: "docker", fixture: "v2-docker", docker: { _ in }),
         .init(name: "docker-open", fixture: "v2-docker", docker: { _ in }, dockerOpen: true),
-        .init(name: "docker-many", docker: { raw in
-            edit(&raw, "docker") { d in
-                d["containers"] = (1...12).map { ["id": String(format: "%064x", $0), "name": "service-\($0)-1", "image": "registry/service-\($0):1.\($0)", "project": "shop", "usage_mib": $0 * 90, "limit_mib": 16009] as [String: Any] }
-            }
-        }, dockerOpen: true),
+        .init(name: "docker-many", docker: twelve, dockerOpen: true),
         .init(name: "docker-other-engine", docker: { edit(&$0, "docker") { $0["state"] = "other_engine" } }, dockerOpen: true),
         .init(name: "docker-not-running", docker: { edit(&$0, "docker") { d in
             d["state"] = "not_running"
@@ -241,7 +242,8 @@ enum Present {
                 // As the open popover scans, at once rather than 5 s on, over the made-up process table.
                 await store.scanOutside()
                 variant.seed?(store)
-                show(PopoverView(store: store, openTimeline: {}).environment(\.revealsRowActions, true).environment(\.opensByJob, variant.byJob)
+                let screen = variant.screenHeight.map { FixtureScreen(frame: CGRect(x: 0, y: 0, width: 1470, height: $0 + 37), visibleFrame: CGRect(x: 0, y: 0, width: 1470, height: $0)) }
+                show(PopoverView(store: store, openTimeline: {}, screen: screen).environment(\.revealsRowActions, true).environment(\.opensByJob, variant.byJob)
                     .environment(\.opensOutside, variant.outside).environment(\.opensDocker, variant.dockerOpen),
                      kind: "popover", name: name, at: i)
             }
@@ -562,6 +564,13 @@ enum Present {
 
     private static let exit3: @Sendable (Data) -> RunResult = { RunResult(exitCode: 3, stdout: $0) }
 
+    /// Twelve containers in Docker's answer.
+    private static let twelve: @Sendable (inout [String: Any]) -> Void = { raw in
+        edit(&raw, "docker") { d in
+            d["containers"] = (1...12).map { ["id": String(format: "%064x", $0), "name": "service-\($0)-1", "image": "registry/service-\($0):1.\($0)", "project": "shop", "usage_mib": $0 * 90, "limit_mib": 16009] as [String: Any] }
+        }
+    }
+
     private static func level(_ level: String) -> @Sendable (inout [String: Any]) -> Void {
         { edit(&$0, "watch") { $0["level"] = level; $0["learning"] = 0 } }
     }
@@ -592,8 +601,8 @@ enum Present {
         }
     }
 
-    /// More running and waiting rows than the popover shows without scrolling.
-    private nonisolated static func many(_ raw: inout [String: Any]) {
+    /// Six running and `tickets` waiting rows, more than the popover shows without scrolling.
+    private nonisolated static func many(_ raw: inout [String: Any], tickets count: Int = 7) {
         let holds = raw["holds"] as! [[String: Any]], tickets = raw["tickets"] as! [[String: Any]]
         let base = holds[1]
         raw["holds"] = (0..<6).map { i -> [String: Any] in
@@ -608,13 +617,14 @@ enum Present {
             h["stoppable"] = i % 2 == 0
             return h
         }
-        raw["tickets"] = (0..<7).map { i -> [String: Any] in
+        raw["tickets"] = (0..<count).map { i -> [String: Any] in
             var t = tickets[0]
-            t["name"] = "0179450810285843400\(i)-0000092767-000001-demo_next\(i)"
-            t["id"] = "0179450810285843400\(i)-0000092767-000001"
+            let id = String(format: "017945081028584340%02d-0000092767-000001", i)
+            t["name"] = "\(id)-demo_next\(i)"
+            t["id"] = id
             t["label"] = "demo:next\(i)"
             t["position"] = i + 1
-            t["waited_s"] = 90.0 - Double(i * 10)
+            t["waited_s"] = Double(max(0, 90 - i * 10))
             t["expected_wait_s"] = i == 0 ? 120 : NSNull()
             return t
         }
@@ -673,6 +683,11 @@ private struct FixtureProcesses: ProcessTable {
             ProcessEntry(pid: 1, ppid: 0, uid: 0, name: "launchd", coalition: nil, footprint: 0),
         ]
     }
+}
+
+private struct FixtureScreen: ScreenFrames {
+    let frame: CGRect
+    let visibleFrame: CGRect
 }
 
 private struct FixtureInspector: ProcessInspector {

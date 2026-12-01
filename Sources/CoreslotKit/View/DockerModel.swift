@@ -1,7 +1,7 @@
 import Foundation
 
 /// The popover's Docker block as text: what the VM takes of the Mac, the VM's own bar, a row per
-/// container, and a note when there is no figure to show. An engine's strings go through
+/// container, the biggest first, and a note when there is no figure to show. An engine's strings go through
 /// `SafeText`. Three figures stay apart: the VM's footprint on the Mac, its size, and what Docker
 /// estimates is free inside it.
 package struct DockerModel: Equatable, Sendable {
@@ -32,8 +32,6 @@ package struct DockerModel: Equatable, Sendable {
     package var freeInVM: String?
     package var rows: [Row] = []
     package var note: String?
-    /// "+N more" under the rows past `shown`.
-    package var more: String?
     package var warnings: [String] = []
     /// Each container's usage, and theirs together, for the bar's zones.
     private var sizes: [Zone] = [], sizesMiB: Int64 = 0
@@ -44,9 +42,6 @@ package struct DockerModel: Equatable, Sendable {
     package func zones(vmMiB: Int64) -> (zones: [Zone], restMiB: Int64)? {
         Zone.five(sizes, of: vmMiB, whole: sizesMiB)
     }
-
-    /// The most containers drawn, the biggest by usage first.
-    package static let shown = 8
 
     /// Nothing was asked for, the coreslot does not know `--docker`, or Docker reading is `off`
     /// (turned off, or not for this machine): the block is not drawn.
@@ -84,12 +79,11 @@ package struct DockerModel: Equatable, Sendable {
             }
             freeInVM = s.freeEstMiB.map { "\(g($0)) free in the VM" }
             let biggest = s.containers.sorted { ($0.usageMiB, $1.name) > ($1.usageMiB, $0.name) }
-            rows = biggest.prefix(Self.shown).map {
+            rows = biggest.map {
                 Row(fullID: $0.id, name: SafeText.display($0.name),
                     detail: ([$0.image] + ($0.project.isEmpty ? [] : [$0.project])).map(SafeText.display).joined(separator: " · "),
                     usage: "\(Formatting.size($0.usageMiB)) of \(Formatting.size($0.limitMiB))")
             }
-            if biggest.count > Self.shown { more = "+\(biggest.count - Self.shown) more" }
             if rows.isEmpty { note = "No containers running" }
         }
     }

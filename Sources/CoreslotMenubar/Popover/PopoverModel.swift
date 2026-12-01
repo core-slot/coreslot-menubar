@@ -32,6 +32,18 @@ struct PopoverModel {
     let tone: Tone
     let notices: [String]
     let body: Body
+
+    /// The most the popover is tall: the visible height of the screen it opens on, below the menu
+    /// bar and beside the Dock, less a margin; past it the body scrolls. Unbounded without a screen.
+    @MainActor static func maxHeight(on screen: (any ScreenFrames)?) -> CGFloat {
+        screen.map { $0.visibleFrame.height - 16 } ?? .infinity
+    }
+}
+
+/// What `NSScreen` says of its size, in points.
+@MainActor protocol ScreenFrames {
+    var frame: CGRect { get }
+    var visibleFrame: CGRect { get }
 }
 
 struct MemoryModel {

@@ -180,3 +180,18 @@ final class FakeCoreslot: Sendable {
         #expect(RunningRow.spoken(s) == words)
     }
 }
+
+private struct Screen: ScreenFrames {
+    let frame: CGRect
+    let visibleFrame: CGRect
+}
+
+@MainActor @Suite struct PopoverHeightTests {
+    // A 13-inch MacBook Air, 956 points high and 919 below the menu bar, and a larger screen with
+    // the Dock at the bottom. Mutation: cap by the whole frame; red. Mutation: a constant cap; red.
+    @Test func noTallerThanItsScreensVisibleHeight() {
+        let air = Screen(frame: CGRect(x: 0, y: 0, width: 1470, height: 956), visibleFrame: CGRect(x: 0, y: 0, width: 1470, height: 919))
+        let large = Screen(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), visibleFrame: CGRect(x: 0, y: 76, width: 1728, height: 1004))
+        #expect(PopoverModel.maxHeight(on: air) == 903 && PopoverModel.maxHeight(on: large) == 988)
+    }
+}

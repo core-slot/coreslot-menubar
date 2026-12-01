@@ -113,15 +113,14 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
         #expect(m.isEmpty)
     }
 
-    // Mutation: show every container, or the first eight in the engine's order; red.
-    @Test func onlyTheEightBiggestAreShown() throws {
+    // Mutation: the engine's order; red. Mutation: the first eight alone; red.
+    @Test func everyContainerBiggestFirst() throws {
         let m = DockerModel(try reading(docker { d in
             d["containers"] = (0..<12).map { i in
                 ["id": String(repeating: "a", count: 64), "name": "c\(i)", "image": "img", "project": "", "usage_mib": i * 10, "limit_mib": 100] as [String: Any]
             }
         }))
-        #expect(m.rows.map(\.name) == (4...11).reversed().map { "c\($0)" })
-        #expect(m.more == "+4 more")
+        #expect(m.rows.map(\.name) == (0...11).reversed().map { "c\($0)" })
     }
 
     // Mutation: print an engine's strings unescaped; red.

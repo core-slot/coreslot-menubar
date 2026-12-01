@@ -69,18 +69,21 @@ struct DockerSection: View {
             Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         let zones = vmMiB.flatMap { model.zones(vmMiB: $0)?.zones } ?? []
-        ForEach(model.rows) { row in
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                ZoneSwatch(docker: true, zone: zones.firstIndex { $0.name == row.name })
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(row.name).lineLimit(1).truncationMode(.middle)
-                    Text(row.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        ScrollsPast(count: model.rows.count, rowHeight: 34) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(model.rows) { row in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        ZoneSwatch(docker: true, zone: zones.firstIndex { $0.name == row.name })
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(row.name).lineLimit(1).truncationMode(.middle)
+                            Text(row.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                        Spacer(minLength: 8)
+                        Text(row.usage).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
                 }
-                Spacer(minLength: 8)
-                Text(row.usage).font(.caption).monospacedDigit().foregroundStyle(.secondary)
             }
         }
-        if let more = model.more { Text(more).font(.caption).foregroundStyle(.secondary) }
         ForEach(model.warnings, id: \.self) { w in
             Label(w, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
         }

@@ -97,7 +97,8 @@ document of another schema, `schema-2`; no document at all, `not-found`, `state-
 nothing printed), `exit-64`, `exit-70`, `malformed` and `timeout`; the queue with the local record
 looking off, `record-off`; holds reserving more than the machine has, `shortfall`; labels and a
 degraded reason with control, bidirectional, zero-width and tag characters and a container hold,
-`untrusted`; more rows than the popover shows unscrolled, `many`; holds whose process the app
+`untrusted`; six running and seven waiting jobs, `many`; forty waiting and six running jobs with
+every block open, capped at a 13-inch MacBook Air's visible height, 919 points, `crowded`; holds whose process the app
 cannot read, `unchecked`; the Docker block over `docker-ok.json` beside a container job, closed,
 `docker`, and open, `docker-open`, the bar's Docker part in its containers' zones, muted, then
 sharp; open, with twelve containers, `docker-many`, with another

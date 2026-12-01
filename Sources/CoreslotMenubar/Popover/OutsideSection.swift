@@ -130,7 +130,7 @@ struct OutsideListView: View {
                                        quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
                     }
                 }
-                if list.rows.count > 9 { ScrollView { rows }.frame(height: 9 * 20) } else { rows }
+                ScrollsPast(count: list.rows.count, rowHeight: 20) { rows }
                 Button { expanded.toggle() } label: {
                     HStack {
                         ZoneSwatch(docker: false, zone: zones.firstIndex { $0.pid == nil })
