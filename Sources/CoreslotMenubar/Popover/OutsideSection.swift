@@ -108,15 +108,17 @@ struct OutsideSection: View {
     }
 }
 
-/// The outside block's list: apps largest first, against the next job's shortfall, with Quit
-/// behind a confirmation; the person's other processes; the rest.
+/// The outside block's list: the five largest, against the next job's shortfall, with Quit
+/// behind a confirmation; then Other, which opens to what is past them; the compressor.
 struct OutsideListView: View {
     let store: Store
     let outsideMiB: Int64
     let next: (text: String, shortMiB: Int64)?
     /// Closes the popover before an alert.
     let dismiss: () -> Void
-    @State private var expanded = false
+    @State private var yoursOpen = false
+    @State private var otherOpen = false
+    @Environment(\.opensOther) private var opensOther
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -125,38 +127,48 @@ struct OutsideListView: View {
             if let list = store.outside {
                 Text(OutsideList.footprintNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 let zones = list.zones(outsideMiB: outsideMiB).zones
-                let rows = VStack(alignment: .leading, spacing: 3) {
-                    ForEach(list.rows, id: \.app.processIdentifier) { row in
-                        OutsideRowView(row: row, zone: zones.firstIndex { $0.pid == row.app.processIdentifier }, bar: next.map { list.bar(row, shortMiB: $0.shortMiB) },
-                                       tone: list.twoTone(ramMiB: row.ramMiB, compressedMiB: row.compressedMiB), offer: store.quitting.offer(row.app, now: store.now),
-                                       quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
-                    }
+                let otherZone = zones.contains(where: \.other) ? Palette.otherIndex : nil
+                let zone = { (pid: Int32?) in zones.firstIndex { $0.pid == pid && !$0.compressed && !$0.other } }
+                let tone = { (ram: Int64, compressed: Int64) in list.twoTone(ramMiB: ram, compressedMiB: compressed, outsideMiB: outsideMiB) }
+                let row = { (row: OutsideList.Row, zone: Int?) in
+                    OutsideRowView(row: row, zone: zone, bar: next.map { list.bar(row, shortMiB: $0.shortMiB) },
+                                   tone: tone(row.ramMiB, row.compressedMiB), offer: store.quitting.offer(row.app, now: store.now),
+                                   quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
                 }
-                ScrollsPast(count: list.rows.count, rowHeight: 41) { rows }
-                let yoursZone = zones.firstIndex { $0.pid == nil && !$0.compressed }
-                Button { expanded.toggle() } label: {
-                    HStack {
-                        ZoneSwatch(docker: false, zone: yoursZone)
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2)
-                        Text(list.yours.name)
-                        Spacer(minLength: 6)
-                        Text(Formatting.gib(list.yours.mib)).monospacedDigit()
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                TwoToneBar(tone: list.twoTone(ramMiB: list.yours.ramMiB, compressedMiB: list.yours.compressedMiB), zone: yoursZone).padding(.vertical, 2)
-                Text(list.yours.detail).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).padding(.leading, 14)
-                if expanded {
-                    ForEach(list.yoursTop, id: \.name) { p in
-                        HStack {
-                            Text(p.name).lineLimit(1).truncationMode(.middle)
+                ForEach(list.rows.filter { list.inFive($0.app.processIdentifier) }, id: \.app.processIdentifier) { row($0, zone($0.app.processIdentifier)) }
+                if list.inFive(nil) { YoursView(list: list, zone: zone(nil), tone: tone(list.yours.ramMiB, list.yours.compressedMiB), open: $yoursOpen) }
+                if let other = list.other(outsideMiB: outsideMiB) {
+                    Button { withAnimation(.easeInOut(duration: 0.2)) { otherOpen.toggle() } } label: {
+                        HStack(spacing: 6) {
+                            ZoneSwatch(docker: false, zone: otherZone)
+                            Image(systemName: otherOpen ? "chevron.down" : "chevron.right").font(.caption2)
+                            Text("Other")
                             Spacer(minLength: 6)
-                            Text(Formatting.gib(p.mib)).monospacedDigit()
+                            Text(Formatting.gib(other.mib)).monospacedDigit().frame(width: 52, alignment: .trailing)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(otherOpen ? "open" : "closed")
+                    TwoToneBar(tone: tone(other.ramMiB, other.compressedMiB), zone: otherZone).padding(.vertical, 2)
+                    Text(other.detail).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).padding(.leading, 14)
+                    if otherOpen {
+                        VStack(alignment: .leading, spacing: 3) {
+                            ScrollsPast(count: other.rows.count, rowHeight: 41) {
+                                VStack(alignment: .leading, spacing: 3) { ForEach(other.rows, id: \.app.processIdentifier) { row($0, otherZone) } }
+                            }
+                            if other.yours { YoursView(list: list, zone: otherZone, tone: tone(list.yours.ramMiB, list.yours.compressedMiB), open: $yoursOpen) }
+                            if let system = other.systemMiB, system > 0 {
+                                HStack {
+                                    Text("System and other users")
+                                    Spacer(minLength: 6)
+                                    Text(Formatting.gib(system)).monospacedDigit()
+                                }
+                                .foregroundStyle(.secondary)
+                            }
                         }
                         .padding(.leading, 14)
-                        .foregroundStyle(.secondary)
+                        .transition(.disclosure)
                     }
                 }
                 if let line = list.compressorLine(outsideMiB: outsideMiB) {
@@ -169,14 +181,6 @@ struct OutsideListView: View {
                     }
                     .foregroundStyle(.secondary)
                 }
-                if let rest = list.remainder(outsideMiB: outsideMiB) {
-                    HStack {
-                        Text("System and other users")
-                        Spacer(minLength: 6)
-                        Text(Formatting.gib(rest)).monospacedDigit()
-                    }
-                    .foregroundStyle(.secondary)
-                }
                 if let next, let covering = list.covering(shortMiB: next.shortMiB) {
                     Divider()
                     Text(covering).foregroundStyle(.secondary)
@@ -184,6 +188,43 @@ struct OutsideListView: View {
             }
         }
         .font(.caption)
+        .onAppear { if opensOther { otherOpen = true } }
+    }
+}
+
+/// "Your other processes": its size, bar and detail; open, its five largest by name.
+private struct YoursView: View {
+    let list: OutsideList
+    let zone: Int?
+    let tone: OutsideList.TwoTone
+    @Binding var open: Bool
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack {
+                ZoneSwatch(docker: false, zone: zone)
+                Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2)
+                Text(list.yours.name)
+                Spacer(minLength: 6)
+                Text(Formatting.gib(list.yours.mib)).monospacedDigit()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        TwoToneBar(tone: tone, zone: zone).padding(.vertical, 2)
+        Text(list.yours.detail).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).padding(.leading, 14)
+        if open {
+            ForEach(list.yoursTop, id: \.name) { p in
+                HStack {
+                    Text(p.name).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 6)
+                    Text(Formatting.gib(p.mib)).monospacedDigit()
+                }
+                .padding(.leading, 14)
+                .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

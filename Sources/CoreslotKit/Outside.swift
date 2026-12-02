@@ -203,6 +203,25 @@ package struct OutsideList {
         package let ram: Double, compressed: Double
     }
 
+    /// Everything in outside past the five largest: the apps past them, the person's other
+    /// processes when they are not among them, and system and other users. `mib` is the size
+    /// column's figure, the apps' footprints and the system's RAM.
+    package struct Other {
+        package let rows: [Row]
+        package let yours: Bool
+        /// "System and other users", nil when it could not be counted.
+        package let systemMiB: Int64?
+        package let mib: Int64, ramMiB: Int64, compressedMiB: Int64
+
+        package var detail: String { OutsideList.detail(ramMiB: ramMiB, compressedMiB: compressedMiB) }
+
+        /// "3 more apps, your other processes and system and other users".
+        var parts: String {
+            OutsideList.joined((rows.isEmpty ? [] : ["\(rows.count) more app" + (rows.count == 1 ? "" : "s")])
+                + (yours ? ["your other processes"] : []) + ((systemMiB ?? 0) > 0 ? ["system and other users"] : []))
+        }
+    }
+
     package struct ShortBar: Sendable, Equatable {
         /// 0 to 1 of the shortfall.
         package let fill: Double
@@ -231,20 +250,44 @@ package struct OutsideList {
         system.compressor.map { max(0, outsideMiB - rows.reduce(0) { $0 + $1.ramMiB } - yours.ramMiB - max(0, $0.occupiedMiB)) }
     }
 
+    /// The five largest by memory in RAM, the person's other processes among the candidates (`pid` nil).
+    private var five: [Zone] {
+        Zone.largest(rows.map { Zone(name: $0.name, mib: $0.ramMiB, pid: $0.app.processIdentifier) } + [Zone(name: yours.name, mib: yours.ramMiB, pid: nil)])
+    }
+
+    /// Whether the row of this app, or the person's other processes (nil), is among the five largest.
+    package func inFive(_ pid: Int32?) -> Bool { five.contains { $0.pid == pid } }
+
+    /// What is past the five largest; nil when nothing is.
+    package func other(outsideMiB: Int64) -> Other? {
+        let top = Set(five.map(\.pid))
+        let (apps, mine, system) = (rows.filter { !top.contains($0.app.processIdentifier) }, !top.contains(nil) && yours.mib > 0, remainder(outsideMiB: outsideMiB))
+        guard !apps.isEmpty || mine || (system ?? 0) > 0 else { return nil }
+        let sum = { (f: (Row) -> Int64, y: Int64) in apps.reduce(0) { $0 + f($1) } + (mine ? y : 0) }
+        return Other(rows: apps, yours: mine, systemMiB: system, mib: sum(\.mib, yours.mib) + (system ?? 0),
+                     ramMiB: sum(\.ramMiB, yours.ramMiB) + (system ?? 0), compressedMiB: sum(\.compressedMiB, yours.compressedMiB))
+    }
+
     /// The bar's outside part by what it is made of: the five largest rows by memory in RAM, the
-    /// person's other processes among them (`pid` nil), largest first; the RAM the compressor
-    /// occupies; then the plain rest. A shared page counts in each process's RAM, so when the five
-    /// and the compressor come to more than the part, the five are drawn scaled down together to
-    /// fit, their hovers still giving their own figures; the compressor keeps its size, cut to the part.
+    /// person's other processes among them (`pid` nil), largest first; Other, what is left of the
+    /// part; the RAM the compressor occupies. A shared page counts in each process's RAM, so when the
+    /// five and the compressor come to more than the part, the five are drawn scaled down together
+    /// to fit, their hovers still giving their own figures, and Other is not drawn; the compressor
+    /// keeps its size, cut to the part.
     package func zones(outsideMiB: Int64) -> (zones: [Zone], restMiB: Int64) {
         let (part, g) = (max(0, outsideMiB), Formatting.gib)
-        let top = Zone.largest(rows.map { Zone(name: $0.name, mib: $0.ramMiB, pid: $0.app.processIdentifier) } + [Zone(name: yours.name, mib: yours.ramMiB, pid: nil)])
+        let top = five
         let compressor = min(max(0, system.compressor?.occupiedMiB ?? 0), part)
         let (sum, room) = (top.reduce(0) { $0 + $1.mib }, part - compressor)
         var zones = top.map { z in
             Zone(name: z.name, mib: sum > room ? z.mib * room / sum : z.mib, pid: z.pid,
                  hover: "\(z.name): \(g(z.mib)) in RAM" + (sum > room ? "\ndrawn scaled to fit the bar" : ""))
         }.filter { $0.mib > 0 }
+        if sum < room {
+            let parts = other(outsideMiB: outsideMiB)?.parts ?? ""
+            zones.append(Zone(name: "Other", mib: room - sum, other: true,
+                              hover: "Other: about \(g(room - sum)) in RAM: " + (parts.isEmpty ? "system and other users" : parts)))
+        }
         if let c = system.compressor, compressor > 0 {
             zones.append(Zone(name: "compressed memory", mib: compressor, compressed: true,
                               hover: "compressed memory: about \(g(c.occupiedMiB)) of RAM, holding \(g(c.storedMiB))"
@@ -253,10 +296,11 @@ package struct OutsideList {
         return (zones, part - zones.reduce(0) { $0 + $1.mib })
     }
 
-    /// A row's bar, an app's or the person's other processes', against one scale for the whole
-    /// list: the largest memory in RAM and compressed among them is the full width.
-    package func twoTone(ramMiB: Int64, compressedMiB: Int64) -> TwoTone {
-        let scale = Double(max(1, (rows.map { $0.ramMiB + $0.compressedMiB } + [yours.ramMiB + yours.compressedMiB]).max() ?? 0))
+    /// A row's bar, an app's, the person's other processes' or Other's, against one scale for the
+    /// whole list: the largest memory in RAM and compressed among them is the full width.
+    package func twoTone(ramMiB: Int64, compressedMiB: Int64, outsideMiB: Int64) -> TwoTone {
+        let other = other(outsideMiB: outsideMiB).map { [$0.ramMiB + $0.compressedMiB] } ?? []
+        let scale = Double(max(1, (rows.map { $0.ramMiB + $0.compressedMiB } + [yours.ramMiB + yours.compressedMiB] + other).max() ?? 0))
         return TwoTone(ram: Double(max(0, ramMiB)) / scale, compressed: Double(max(0, compressedMiB)) / scale)
     }
 

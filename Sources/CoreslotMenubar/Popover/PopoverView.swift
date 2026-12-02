@@ -8,6 +8,11 @@ extension EnvironmentValues {
     @Entry var opensByJob = false
     /// Opens the outside block, as a click on its line would.
     @Entry var opensOutside = false
+    /// The outside block's Other open, for `--present`.
+    @Entry var opensOther = false
+    /// For `--present`: the bar part the pointer is on, by its place, and the legend item held down.
+    @Entry var pointsAtBar: Int?
+    @Entry var pressesLegend: MemoryModel.Kind?
     /// Opens the Docker block, as a click on its line would.
     @Entry var opensDocker = false
 }

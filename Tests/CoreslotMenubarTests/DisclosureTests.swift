@@ -56,8 +56,9 @@ import Testing
     // Mutation: one hue for every zone of a family; red. Mutation: Docker's hues outside's; red.
     @Test func eachZoneHasItsOwnHueAndTheFamiliesShareNone() {
         let (outside, docker) = (Palette.outsideHues, Palette.dockerHues)
-        for hues in [outside, docker] {
-            #expect(hues.count == 5 && Set(hues.map(\.light)).count == 5 && Set(hues.map(\.dark)).count == 5)
+        // Outside's sixth is Other's.
+        for (hues, n) in [(outside, 6), (docker, 5)] {
+            #expect(hues.count == n && Set(hues.map(\.light)).count == n && Set(hues.map(\.dark)).count == n)
         }
         #expect(Set(outside.map(\.light)).isDisjoint(with: docker.map(\.light)) && Set(outside.map(\.dark)).isDisjoint(with: docker.map(\.dark)))
     }

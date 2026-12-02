@@ -37,6 +37,11 @@ enum Present {
         var byJob = false
         /// The outside block open.
         var outside = false
+        /// The outside block's Other open.
+        var otherOpen = false
+        /// The pointer on the bar part at this place; the legend item of this kind held down.
+        var pointsAt: Int?
+        var presses: MemoryModel.Kind?
         /// The Docker block open.
         var dockerOpen = false
         /// Machines in Settings: over `ssh`, test-host is unreachable, lab-host asks for a key,
@@ -155,6 +160,11 @@ enum Present {
         .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
         outside("outside", open: false),
         outside("outside-open", open: true),
+        // Other open: the apps past the five largest, with Quit, and system and other users.
+        outside("outside-other", open: true, otherOpen: true),
+        // The pointer on the bar's second part, its text under the bar; the reserve's item held down.
+        { var v = outside("bar-hover", open: false); v.pointsAt = 1; return v }(),
+        .init(name: "bar-pressed", fixture: "v2-busy", presses: .reserve),
         // Lint short while the five come to more than the outside part: they are scaled to fit.
         outside("outside-short", open: false, headroomMiB: 20000),
         // A 48 GiB Mac, the holds at three quarters, outside 27.4 GiB; two browsers mostly
@@ -256,7 +266,9 @@ enum Present {
                 variant.seed?(store)
                 let screen = variant.screenHeight.map { FixtureScreen(frame: CGRect(x: 0, y: 0, width: 1470, height: $0 + 37), visibleFrame: CGRect(x: 0, y: 0, width: 1470, height: $0)) }
                 show(PopoverView(store: store, openTimeline: {}, screen: screen).environment(\.revealsRowActions, true).environment(\.opensByJob, variant.byJob)
-                    .environment(\.opensOutside, variant.outside).environment(\.opensDocker, variant.dockerOpen),
+                    .environment(\.opensOutside, variant.outside).environment(\.opensDocker, variant.dockerOpen)
+                    .environment(\.opensOther, variant.otherOpen).environment(\.pointsAtBar, variant.pointsAt)
+                    .environment(\.pressesLegend, variant.presses),
                      kind: "popover", name: name, at: i)
             }
             try? await Task.sleep(for: .milliseconds(500))
@@ -590,7 +602,7 @@ enum Present {
     /// The outside block, closed or open, over a made-up process table, against lint's 3.2 GiB
     /// short, with `headroomMiB`; one app asked to quit 3 s ago and one 12 s ago, so "Quitting…" and
     /// "Force Quit…" show.
-    private static func outside(_ name: String, open: Bool, headroomMiB: Int? = nil) -> Variant {
+    private static func outside(_ name: String, open: Bool, otherOpen: Bool = false, headroomMiB: Int? = nil) -> Variant {
         .init(name: name, fixture: "v2-busy", change: { raw in
             edit(&raw, "tickets") { if $0["label"] as? String == "lint@web-app" { $0["need_mib"] = 8000 } }
             if let headroomMiB { edit(&raw, "mem") { $0["headroom_mib"] = headroomMiB } }
@@ -599,7 +611,7 @@ enum Present {
                 guard let row = s.outside?.rows.first(where: { $0.name == name }) else { continue }
                 _ = s.quitting.quit(row.app, alert: OutsideList.quitAlert(row, holds: [], containers: 0, vmMiB: nil), now: s.now.addingTimeInterval(-ago)) { _ in true }
             }
-        }, outside: open)
+        }, outside: open, otherOpen: otherOpen)
     }
 
     /// Edits the object at `key`, or each object of the array at `key`.

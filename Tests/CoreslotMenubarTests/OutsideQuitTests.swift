@@ -61,6 +61,8 @@ private final class Reads: Sendable {
     // Mutation: scan only while the list is open (no `scanWhileOpen` in `setVisible`); no zone, red.
     // Mutation: keep the loop once the popover closes; red. Mutation: keep the list then; red.
     // Mutation: read the table and the apps on the main actor (`Self.scan` for `offMain`); red.
+    // Mutation: Other in the hue of its place among the zones (index 1); red.
+    // Mutation: no text for a part without a zone (drop `named`); red.
     @Test func theOpenPopoverScansAndTheBarShowsZones() async throws {
         let (fake, app, me, reads) = (FakeCoreslot(), App(), getuid(), Reads())
         let table = Table(entries: [ProcessEntry(pid: 500, ppid: 1, uid: me, name: "Code Editor", coalition: 5, footprint: 610 << 20, resident: 610 << 20)], reads: reads)
@@ -70,10 +72,14 @@ private final class Reads: Sendable {
         for _ in 0..<400 where store.outside == nil { try await Task.sleep(for: .milliseconds(5)) }
         #expect(reads.onMain.withLock { $0 } == [false, false])
         guard case .live(let live) = store.popover.body else { Issue.record("no live body"); return }
-        let parts = live.memory.segments.filter { [.zone(docker: false, index: 0), .outside].contains($0.kind) }
-        #expect(parts.map(\.kind) == [.zone(docker: false, index: 0), .outside] && parts[0].hover == "Code Editor: 0.6 GiB in RAM")
+        let kinds: [MemoryModel.Kind] = [.zone(docker: false, index: 0), .zone(docker: false, index: Palette.otherIndex), .outside]
+        let parts = live.memory.segments.filter { kinds.contains($0.kind) }
+        #expect(parts.map(\.kind) == kinds && parts[0].hover == "Code Editor: 0.6 GiB in RAM" && parts[1].hover?.hasPrefix("Other: about ") == true)
         #expect(abs(parts.map(\.fraction).reduce(0, +) - Double(live.memory.outsideMiB) / 49152) < 1e-12)
         #expect(live.memory.ofMachine == "of 48 GiB RAM in use")
+        // A part with no zone says its legend item's words under the pointer.
+        let room = try #require(live.memory.segments.first { $0.kind == .room }?.hover)
+        #expect(room == live.memory.legend.first { $0.kind == .room }?.text && room.hasPrefix("free for new commands"))
         store.setVisible(.popover, false)
         #expect(store.outsideLoop == nil && store.outside == nil)
     }

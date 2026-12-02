@@ -178,12 +178,35 @@ private let dockerProcesses = [
     }
 
     // Mutation: zones in the scan's order, the person's other processes last; red.
-    // Mutation: the rest as `remainder(outsideMiB:)`, without the rows past five; the sum misses, red.
-    @Test func theFiveLargestFirstAndTheRestAddUpToThePart() throws {
+    // Mutation: the leftover as a plain rest, not Other; red.
+    @Test func theFiveLargestFirstThenOtherFillThePart() throws {
         let z = try list().zones(outsideMiB: 7000)
-        #expect(z.zones.map(\.name) == ["Browser", "Code Editor", "Your other processes", "Chat", "Notes"])
-        #expect(z.zones.map(\.mib) == [3000, 1100, 700, 500, 300] && z.zones.map(\.pid) == [100, 200, nil, 300, 400])
-        #expect(z.zones.reduce(0) { $0 + $1.mib } + z.restMiB == 7000 && z.zones[0].hover == "Browser: 2.9 GiB in RAM")
+        #expect(z.zones.map(\.name) == ["Browser", "Code Editor", "Your other processes", "Chat", "Notes", "Other"])
+        #expect(z.zones.map(\.mib) == [3000, 1100, 700, 500, 300, 1400] && z.zones.map(\.pid) == [100, 200, nil, 300, 400, nil])
+        #expect(z.zones.map(\.other) == [false, false, false, false, false, true] && z.restMiB == 0 && z.zones[0].hover == "Browser: 2.9 GiB in RAM")
+        #expect(z.zones.last?.hover == "Other: about 1.4 GiB in RAM: 1 more app")
+    }
+
+    // Mail is sixth by RAM: it is Other's, with system and other users once the compressor is read.
+    // Mutation: Other from the rows past five by footprint; Mail stays among them, red.
+    // Mutation: leave system and other users out of Other; red at 50000.
+    // Mutation: put the person's other processes in Other whether or not they are among the five; red.
+    @Test func otherHoldsWhatIsPastTheFive() throws {
+        let c = try compressed()
+        #expect(c.inFive(nil) && c.inFive(400) && !c.inFive(500))
+        let small = try #require(c.other(outsideMiB: segment))
+        #expect(small.rows.map(\.name) == ["Mail"] && !small.yours && small.systemMiB == 0)
+        #expect(small.mib == 900 && small.ramMiB == 700 && small.detail == "in RAM 0.7")
+        let wide = try #require(c.other(outsideMiB: 50000))
+        #expect(wide.systemMiB == 8577 && wide.mib == 900 + 8577 && wide.ramMiB == 700 + 8577)
+        #expect(wide.parts == "1 more app and system and other users")
+        // Five apps above the person's other processes: they are Other's, with their compressed memory.
+        let past = try scan([p(100, 1, 7, 900, ram: 900), p(200, 1, 8, 800, ram: 800), p(300, 1, 9, 700, ram: 700), p(400, 1, 10, 600, ram: 600),
+                             p(500, 1, 11, 500, ram: 500), p(900, 1, 12, 300, "node", ram: 200, cmp: 100)],
+                            [App(100, "A"), App(200, "B"), App(300, "C"), App(400, "D"), App(500, "E")])
+        let other = try #require(past.other(outsideMiB: 4000))
+        #expect(other.rows.isEmpty && other.yours && other.systemMiB == nil && other.compressedMiB == 100 && other.parts == "your other processes")
+        #expect(try list().other(outsideMiB: 7000).map(\.parts) == "1 more app")
     }
 
     // Mutation: draw the five unscaled; they and the compressor run 377 MiB past the part, red.
@@ -242,15 +265,18 @@ private let dockerProcesses = [
     // Safari's 4.1 in RAM and 18.4 compressed is the largest: the full width.
     // Mutation: each row against its own total; Chrome fills its bar, red.
     // Mutation: the scale from the app rows only; the person's other processes, larger here, overflow, red.
+    // Mutation: leave Other out of the scale; Safari fills its bar at 80000, red.
     // Mutation: drop the max(1, …); a list of zeros gives NaN, red.
     @Test func everyRowsBarSharesTheLargestRowsScale() throws {
         let list = try compressed()
-        #expect(list.twoTone(ramMiB: 4198, compressedMiB: 18842) == .init(ram: 4198.0 / 23040, compressed: 18842.0 / 23040))
-        #expect(list.twoTone(ramMiB: 8909, compressedMiB: 12595) == .init(ram: 8909.0 / 23040, compressed: 12595.0 / 23040))
-        #expect(list.twoTone(ramMiB: 0, compressedMiB: 0) == .init(ram: 0, compressed: 0))
+        #expect(list.twoTone(ramMiB: 4198, compressedMiB: 18842, outsideMiB: segment) == .init(ram: 4198.0 / 23040, compressed: 18842.0 / 23040))
+        #expect(list.twoTone(ramMiB: 8909, compressedMiB: 12595, outsideMiB: segment) == .init(ram: 8909.0 / 23040, compressed: 12595.0 / 23040))
+        #expect(list.twoTone(ramMiB: 0, compressedMiB: 0, outsideMiB: segment) == .init(ram: 0, compressed: 0))
         let yoursLargest = try scan([p(100, 1, 7, 1000, ram: 1000), p(900, 1, 12, 2000, "node", ram: 1500, cmp: 500)], [App(100, "Browser")])
-        #expect(yoursLargest.twoTone(ramMiB: 1000, compressedMiB: 0) == .init(ram: 0.5, compressed: 0))
-        #expect(try scan([], []).twoTone(ramMiB: 0, compressedMiB: 0) == .init(ram: 0, compressed: 0))
+        #expect(yoursLargest.twoTone(ramMiB: 1000, compressedMiB: 0, outsideMiB: 2500) == .init(ram: 0.5, compressed: 0))
+        #expect(try scan([], []).twoTone(ramMiB: 0, compressedMiB: 0, outsideMiB: 0) == .init(ram: 0, compressed: 0))
+        // Other, with 37.7 GiB of system and other users, is the largest at 80000.
+        #expect(list.twoTone(ramMiB: 4198, compressedMiB: 18842, outsideMiB: 80000) == .init(ram: 4198.0 / 39277, compressed: 18842.0 / 39277))
     }
 
     // Mutation: the item whether or not the bar draws the compressor; red without one.
@@ -313,9 +339,10 @@ private let dockerProcesses = [
     }
 
     // Mutation: keep zones of 0 MiB; an empty scan gives the person's other processes at 0, red.
-    @Test func anEmptyScanGivesNoZones() throws {
+    @Test func anEmptyScanIsAllOther() throws {
         let z = try scan([], []).zones(outsideMiB: 7000)
-        #expect(z.zones.isEmpty && z.restMiB == 7000)
+        #expect(z.zones.map(\.mib) == [7000] && z.zones[0].other && z.restMiB == 0)
+        #expect(z.zones[0].hover == "Other: about 6.8 GiB in RAM: system and other users")
     }
 }
 

@@ -123,7 +123,8 @@ struct MemoryModel {
             let zoned = kind == .outside ? outside?.zones(outsideMiB: s.mib) : kind == .docker ? docker?.zones(vmMiB: s.mib) : nil
             guard let z = zoned else { return [(kind, s.mib, hold, nil)] }
             return z.zones.enumerated().map { i, zone in
-                (zone.compressed ? .compressed : .zone(docker: kind == .docker, index: i), zone.mib, nil, zone.hover ?? "\(zone.name): about \(Formatting.gib(zone.mib))")
+                (zone.compressed ? .compressed : .zone(docker: kind == .docker, index: zone.other ? Palette.otherIndex : i), zone.mib, nil,
+                 zone.hover ?? "\(zone.name): about \(Formatting.gib(zone.mib))")
             }
                 + [(kind, z.restMiB, nil, nil)]
         }
@@ -323,6 +324,20 @@ extension Store {
         }
         (m.shortfall, m.swap) = (bar.shortfall, outside?.swapLine)
         (m.outsideMiB, m.next) = (bar.segments.first { $0.kind == .outside }?.mib ?? 0, OutsideList.next(doc))
+        // Every part says what it is under the pointer: a zone its own text, the others their legend
+        // item's, a job's part on the split bar its row's.
+        let legend = m.legend, jobs = m.jobs
+        let named = { (s: MemoryModel.Segment) -> MemoryModel.Segment in
+            guard s.hover == nil else { return s }
+            var s = s
+            switch s.kind {
+            case .hold, .holdReserved: s.hover = s.hold.flatMap { h in jobs.first { $0.index == h } }.map { "\($0.label): \($0.text)" }
+            case .reserved: s.hover = legend.first { $0.kind == .used }?.text
+            default: s.hover = legend.first { $0.kind == s.kind }?.text
+            }
+            return s
+        }
+        (m.segments, m.byJob) = (m.segments.map(named), m.byJob.map(named))
         // The compressor's item, after outside's: it is part of it.
         if let text = outside?.compressedLegend(outsideMiB: m.outsideMiB), let i = m.legend.firstIndex(where: { $0.kind == .outside }) {
             m.legend.insert(.init(kind: .compressed, text: text), at: i + 1)
