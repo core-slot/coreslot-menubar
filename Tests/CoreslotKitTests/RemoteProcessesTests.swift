@@ -32,19 +32,46 @@ import Testing
     }
 
     // What a hostile or broken host may print: negative, zero and huge pids and sizes, a name of
-    // 10 000 characters, a line cut short. Bad lines are skipped, names cut to 256 scalars, and
-    // 20 000 lines at the largest size sum without trapping.
-    // Mutation: accept any Int64 size; the negative and the 2^60 KiB lines are kept, red (and the sum traps).
+    // 10 000 characters, a line cut short. Bad lines are skipped and names cut to 256 scalars.
+    // Mutation: accept any Int64 size; the negative and the 2^60 KiB lines are kept, red.
     // Mutation: no cap on the name; red.
-    @Test func aHostileTableIsBoundedAndNeverTraps() throws {
+    @Test func aHostileTableIsBounded() throws {
         let long = String(repeating: "x", count: 10_000)
         let bad = ["501", " -5 1 501 100 /bin/a", " 0 1 501 100 /bin/b", " 7 -1 501 100 /bin/c", " 8 1 501 -100 /bin/d",
                    " 9 1 501 1152921504606846976 /bin/e", " 10 1 501 100", " 11 1 501 100 /Applications/\(long).app/Contents/MacOS/x"]
-        let big = (0..<20_000).map { " \(100 + $0) 1 501 \(RemoteProcesses.maxKiB) /opt/tool" }
-        let t = try #require(RemoteProcesses((bad + big).joined(separator: "\n")))
-        #expect(t.entries.count == 20_001 && t.entries.allSatisfy { $0.pid > 0 && $0.resident >= 0 && $0.name.unicodeScalars.count <= 256 })
+        let t = try #require(RemoteProcesses(bad.joined(separator: "\n")))
+        let bounded: Bool = t.entries.allSatisfy { e in e.pid > 0 && e.resident >= 0 && e.name.unicodeScalars.count <= 256 }
+        #expect(t.entries.map(\.pid) == [11] && bounded)
+    }
+
+    // The whole path the popover takes for another machine, at the largest sizes a table can give:
+    // seven apps of 16 384 processes at 2^32 KiB each (2^36 MiB an app), the person's tools, outside
+    // at 2^36 and 2^40 MiB, so the five are scaled with figures whose product is 2^72.
+    // Every zone, hover, row text, Other, the legend and the covering line are built without a trap.
+    // Mutation: scale the five in Int64 in `OutsideList.zones`; it traps, red.
+    @Test func theLargestTableGoesThroughThePopoversPathWithoutATrap() throws {
+        var lines = ["501"]
+        for app in 0..<7 {
+            for i in 0..<16_384 {
+                let pid = 1000 + app * 20_000 + i, ppid = i == 0 ? 1 : 1000 + app * 20_000
+                lines.append(" \(pid) \(ppid) 501 \(RemoteProcesses.maxKiB) /Applications/App \(app).app/Contents/MacOS/App \(app)")
+            }
+        }
+        lines += (0..<1000).map { " \(900_000 + $0) 1 501 \(RemoteProcesses.maxKiB) /opt/tool" }
+        let t = try #require(RemoteProcesses(lines.joined(separator: "\n")))
+        #expect(t.entries.count == 7 * 16_384 + 1000 && t.apps.count == 7)
         let list = try #require(OutsideScan(table: t, apps: { t.apps }, uid: t.uid, me: -1).scan(holds: [], tickets: [], dockerVMPresent: false, readsMemory: false))
-        #expect(list.yours.ramMiB == 20_000 << 22 && list.yours.name == "Your other processes")
+        let outsides: [Int64] = [1 << 36, 1 << 40]
+        for outside in outsides {
+            let z = list.zones(outsideMiB: outside)
+            let inside: Bool = z.zones.allSatisfy { zone in zone.mib >= 0 && zone.mib <= outside && zone.hover != nil }
+            #expect(inside)
+            let other = list.other(outsideMiB: outside)
+            let texts: [String?] = [other?.detail, other?.parts, list.compressedLegend(outsideMiB: outside), list.swapLine, list.yours.detail,
+                                    list.covering(shortMiB: outside), OutsideList.remoteNote("build-host")]
+            #expect(texts.count == 7 && list.rows.map { r in r.detail }.count == 7)
+            #expect(list.twoTone(ramMiB: list.rows[0].ramMiB, compressedMiB: 0, outsideMiB: outside).ram <= 1)
+        }
     }
 
     // Mutation: take the uid of the first process instead of the first line; red.

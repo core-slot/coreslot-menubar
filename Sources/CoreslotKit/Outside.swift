@@ -125,13 +125,13 @@ package struct OutsideScan {
             let key = group(p)
             if dockerVMPresent, key == .docker, Self.dockerVMs.contains(p.name) { continue }
             if let key {
-                bytes[key, default: 0] += p.footprint
-                ram[key, default: 0] += p.resident
-                compressed[key, default: 0] += p.compressed
+                bytes[key, default: 0] = Self.plus(bytes[key, default: 0], p.footprint)
+                ram[key, default: 0] = Self.plus(ram[key, default: 0], p.resident)
+                compressed[key, default: 0] = Self.plus(compressed[key, default: 0], p.compressed)
             } else if p.uid == uid {
-                yours[p.name, default: 0] += p.footprint
-                yoursRAM += p.resident
-                yoursCompressed += p.compressed
+                yours[p.name, default: 0] = Self.plus(yours[p.name, default: 0], p.footprint)
+                yoursRAM = Self.plus(yoursRAM, p.resident)
+                yoursCompressed = Self.plus(yoursCompressed, p.compressed)
             }
         }
         let rows = members.map { key, group in
@@ -149,9 +149,15 @@ package struct OutsideScan {
         let top = yours.map { OutsideList.Named(name: SafeText.display($0), mib: OutsideList.mib($1)) }
         return OutsideList(
             rows: rows.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) },
-            yours: .init(name: "Your other processes", mib: OutsideList.mib(yours.values.reduce(0, +)), ramMiB: OutsideList.mib(yoursRAM),
+            yours: .init(name: "Your other processes", mib: OutsideList.mib(yours.values.reduce(0, Self.plus)), ramMiB: OutsideList.mib(yoursRAM),
                          compressedMiB: OutsideList.mib(yoursCompressed)),
             yoursTop: Array(top.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5)), system: readsMemory ? table.memory() : SystemMemory())
+    }
+
+    /// Bytes summed over a table, which may be another host's: saturating, never trapping.
+    static func plus(_ a: Int64, _ b: Int64) -> Int64 {
+        let (sum, over) = a.addingReportingOverflow(b)
+        return over ? (b < 0 ? .min : .max) : sum
     }
 
     static func name(_ app: any RunningApp) -> String {
@@ -247,7 +253,10 @@ package struct OutsideList {
         "Read with ps on \(SafeText.display(host)) every minute: what each app has in RAM. ps does not say what is compressed or in swap."
     }
 
-    static func mib(_ bytes: Int64) -> Int64 { (bytes + (1 << 19)) >> 20 }
+    /// Bytes to MiB, rounded, within `Clamp.amount` as the document's sizes are. Every figure the
+    /// list holds comes through here, so a sum of fewer than 2^22 of them stays below 2^62: no sum
+    /// or difference of the list's can overflow, whatever a table said. Scaling is in `Double`.
+    static func mib(_ bytes: Int64) -> Int64 { min(max(0, (bytes >> 20) + (bytes >> 19 & 1)), Clamp.amount.upperBound) }
 
     /// "System and other users": outside less every row's memory in RAM, the person's other
     /// processes' and the RAM the compressor occupies, never below 0, counted as the bar's zones
@@ -291,7 +300,7 @@ package struct OutsideList {
         let compressor = min(max(0, system.compressor?.occupiedMiB ?? 0), part)
         let (sum, room) = (top.reduce(0) { $0 + $1.mib }, part - compressor)
         var zones = top.map { z in
-            Zone(name: z.name, mib: sum > room ? z.mib * room / sum : z.mib, pid: z.pid,
+            Zone(name: z.name, mib: sum > room ? Int64(Double(z.mib) * Double(room) / Double(sum)) : z.mib, pid: z.pid,
                  hover: "\(z.name): \(g(z.mib)) in RAM" + (sum > room ? "\ndrawn scaled to fit the bar" : ""))
         }.filter { $0.mib > 0 }
         if sum < room {

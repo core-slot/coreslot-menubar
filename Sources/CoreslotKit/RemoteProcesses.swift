@@ -18,17 +18,18 @@ package struct RemoteProcesses: ProcessTable {
 
     package func list() -> [ProcessEntry]? { entries }
 
-    /// Bounds on what another host may print: a line past them is skipped, so a hostile or broken
-    /// `ps` cannot make the sums overflow (16 MiB of output is under 2^21 lines, each at most 2^42
-    /// bytes) or a name grow without end.
-    static let maxKiB: Int64 = 1 << 32, maxName = 256
+    /// Bounds on what another host may print. A line with a size past `maxKiB` or a pid out of
+    /// range is skipped, the lines past `maxLines` are not read, and names are cut to `maxName`
+    /// scalars. The list's own arithmetic is overflow-free whatever it is given (`OutsideList.mib`);
+    /// these keep another host's table to the size of a real one.
+    static let maxKiB: Int64 = 1 << 32, maxName = 256, maxLines = 1 << 20
 
     /// Nil when the first line is not a uid. A line that does not parse, or is out of bounds, is skipped.
     package init?(_ text: String) {
         var lines = text.split(whereSeparator: \.isNewline)[...]
         guard let first = lines.popFirst(), let uid = UInt32(first.trimmingCharacters(in: .whitespaces)) else { return nil }
         var (ids, entries, bundleOf) = ([String: UInt64](), [ProcessEntry](), [Int32: String]())
-        for line in lines {
+        for line in lines.prefix(Self.maxLines) {
             var rest = Substring(line)
             let field = { () -> Substring? in
                 rest = rest.drop { $0 == " " }

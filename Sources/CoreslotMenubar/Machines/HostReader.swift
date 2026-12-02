@@ -90,8 +90,9 @@ final class HostReader {
         let (runner, ssh) = (feed.runner, feed.ssh)
         outsideReads[host] = Task {
             let read = await CoreslotKit.readOutside(host: host, ssh: ssh, runner: runner, holds: doc.holds, tickets: doc.tickets)
-            // Dropped meanwhile (closed, another shown, removed): it lands nowhere.
-            guard outsideReads[host] != nil else { return }
+            // Dropped meanwhile (closed, another shown): its task was cancelled, and it lands nowhere,
+            // even when a newer read of the same host is in flight.
+            guard !Task.isCancelled else { return }
             outsideReads[host] = nil
             machines[host]?.outside = read
         }
