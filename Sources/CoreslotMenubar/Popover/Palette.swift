@@ -9,7 +9,7 @@ enum Palette {
     /// Docker's slate.
     static let docker = Color(red: 0.42, green: 0.48, blue: 0.56)
     static let outside = Color.secondary.opacity(0.55)
-    /// The compressor's RAM: a grey of outside's family under dots (`dots`), a system tone and no
+    /// The compressor's RAM: a grey of outside's family under strokes (`compressedHatch`), a system tone and no
     /// app's hue, apart from the free tone and from hatching.
     static let compressed = Hue(0xC0C0C6, 0x5B5B61).color
     /// Free for new commands: a light green, apart from the reserve's grey and the empty track.
@@ -28,20 +28,26 @@ enum Palette {
 
     static func label(_ index: Int) -> Color { colors[index % colors.count] }
 
-    /// Compressed memory is always dotted: dots 3 pt apart over the compressor's grey, each wholly
-    /// inside the rectangle, the rows centred in its height.
-    static func dots(_ sketch: inout Sketcher, _ rect: CGRect) {
+    /// Compressed memory is always hatched the other way from coreslot's reserve: grey strokes
+    /// falling left to right, 2.5 pt apart, over the compressor's grey, where the reserve's rise in
+    /// its own colour 3 pt apart; each stroke cut to the rectangle, half a stroke inside it.
+    static func compressedHatch(_ sketch: inout Sketcher, _ rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
         sketch.fill(Path(rect), with: compressed)
-        let (d, step) = (1.7, 3.0)
-        guard rect.width >= d, rect.height >= d else { return }
-        let rows = Int((rect.height - d) / step) + 1
-        let top = rect.minY + (rect.height - Double(rows - 1) * step - d) / 2
-        var dots = Path()
-        for row in 0..<rows {
-            for x in stride(from: rect.minX + 0.5, through: rect.maxX - d, by: step) { dots.addEllipse(in: CGRect(x: x, y: top + Double(row) * step, width: d, height: d)) }
+        let r = rect.insetBy(dx: 0.5, dy: 0.5)
+        guard r.width > 0, r.height > 0 else { return }
+        var lines = Path()
+        var x = rect.minX - rect.height
+        while x < r.maxX {
+            // A stroke falls one point for each point it runs right, from (x, rect.minY).
+            let (from, to) = (max(x + r.minY - rect.minY, r.minX), min(x + r.maxY - rect.minY, r.maxX))
+            if from < to {
+                lines.move(to: CGPoint(x: from, y: rect.minY + (from - x)))
+                lines.addLine(to: CGPoint(x: to, y: rect.minY + (to - x)))
+            }
+            x += 2.5
         }
-        sketch.fill(dots, with: Color.primary.opacity(0.55))
+        sketch.stroke(lines, with: Color.primary.opacity(0.5), lineWidth: 1)
     }
 
     /// A zone: its own hue over its family's tone, outside's grey or Docker's slate. Closed, the
@@ -66,9 +72,9 @@ enum Palette {
         }
     }
 
-    /// A bar part or swatch of this kind: hatched, dotted or plain.
+    /// A bar part or swatch of this kind: hatched as the reserve, hatched as compressed memory, or plain.
     static func draw(_ sketch: inout Sketcher, _ rect: CGRect, _ kind: MemoryModel.Kind) {
-        if hatched(kind) { hatch(&sketch, rect, fill(kind)) } else if kind == .compressed { dots(&sketch, rect) } else { sketch.fill(Path(rect), with: fill(kind)) }
+        if hatched(kind) { hatch(&sketch, rect, fill(kind)) } else if kind == .compressed { compressedHatch(&sketch, rect) } else { sketch.fill(Path(rect), with: fill(kind)) }
     }
 
     /// The parts drawn hatched: what coreslot reserves beyond use.

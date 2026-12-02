@@ -178,7 +178,7 @@ struct OutsideListView: View {
                 }
                 if let line = list.compressorLine(outsideMiB: outsideMiB) {
                     HStack {
-                        Sketch { context, size in Palette.dots(&context, CGRect(origin: .zero, size: size)) }
+                        Sketch { context, size in Palette.compressedHatch(&context, CGRect(origin: .zero, size: size)) }
                             .frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2)).accessibilityHidden(true)
                         Text(line.text)
                         Spacer(minLength: 6)
@@ -292,7 +292,7 @@ private struct OutsideRowView: View {
 }
 
 /// A row's memory in RAM, solid in its zone's hue (outside's grey without one), then its
-/// compressed memory, dotted, against the list's one scale; under the name, clear of the size.
+/// compressed memory, hatched, against the list's one scale; under the name, clear of the size.
 /// Hidden from VoiceOver: the detail line reads the two figures.
 private struct TwoToneBar: View {
     let tone: OutsideList.TwoTone
@@ -303,7 +303,7 @@ private struct TwoToneBar: View {
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .primary.opacity(0.08))
             let ram = CGRect(x: 0, y: 0, width: size.width * tone.ram, height: size.height)
             if let zone { Palette.zone(&context, ram, docker: false, index: zone, sharp: true) } else { context.fill(Path(ram), with: Palette.outside) }
-            Palette.dots(&context, CGRect(x: ram.maxX, y: 0, width: size.width * tone.compressed, height: size.height))
+            Palette.compressedHatch(&context, CGRect(x: ram.maxX, y: 0, width: size.width * tone.compressed, height: size.height))
         }
         .frame(height: 4)
         .clipShape(Capsule())

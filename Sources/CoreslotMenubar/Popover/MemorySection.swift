@@ -142,7 +142,10 @@ struct MemorySection: View {
                 Text(text)
                     .font(.caption).monospacedDigit().foregroundStyle(.primary)
                     .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+                    // Opaque, never a material: a material in the menu bar extra's window turned the
+                    // whole window's glass see-through while the label showed (0.2.1).
+                    .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
+                    .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
                     .overlay(RoundedRectangle(cornerRadius: 5).stroke(.primary.opacity(0.15)))
                     .fixedSize()
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
@@ -180,7 +183,7 @@ private struct JobList: View {
     }
 }
 
-/// The whole machine left to right; what coreslot reserves beyond use is hatched, compressed memory dotted.
+/// The whole machine left to right; what coreslot reserves beyond use and compressed memory are hatched, each its own way.
 struct MemoryBarView: View {
     let segments: [MemoryModel.Segment]
     let hovered: Int?
