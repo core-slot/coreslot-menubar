@@ -69,10 +69,10 @@ package enum Words {
     /// The reasons this app knows, in the legend's order: the key (every restart reason is
     /// `restart_`), the name, which `reason` also says where it has no figures to add, and the tone.
     package static let reasons: [(key: String, name: String, tone: ReasonTone)] = [
-        ("room_short", "Not enough free memory", .orange), ("behind_head", "Behind the first in line", .blue),
-        ("behind_ticket", "Waits its turn", .teal), ("section_busy", "Waiting for the queue", .gray), ("watch_level", "Memory is tight", .red),
-        ("watch_spacing", "One at a time after memory pressure", .pink), ("restart_", "Restarting after a memory stop", .purple),
-        ("quiet", "Waits for a quiet window to end", .mint), ("idle_growing", "Memory outside coreslot is growing; starts within 5 min", .brown),
+        ("room_short", "Not enough free memory", .orange), ("behind_head", "Behind the first in line", .cyan),
+        ("behind_ticket", "Waits its turn", .cyan), ("section_busy", "Waiting for the queue", .gray), ("watch_level", "Memory is tight", .red),
+        ("watch_spacing", "One at a time after memory pressure", .red), ("restart_", "Restarting after a memory stop", .brown),
+        ("quiet", "Waits for a quiet window to end", .mint), ("idle_growing", "Memory outside coreslot is growing; starts within 5 min", .green),
     ]
 
     /// A reason's name, for the timeline's legend; nil for a code this app does not know.
@@ -107,5 +107,6 @@ package enum Words {
     }
 }
 
-/// A reason's colour in the legend, one of the app's system colours.
-package enum ReasonTone: Sendable { case orange, blue, teal, gray, red, pink, purple, mint, brown }
+/// A reason's, a chip's or a badge's colour: a system colour no job takes, red only for danger.
+/// Reasons that mean much the same share one; the legend names each.
+package enum ReasonTone: Sendable, CaseIterable { case orange, cyan, gray, red, mint, green, brown }

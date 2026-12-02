@@ -1,13 +1,15 @@
 import Foundation
 
-/// Each label's colour, in turn by first sight: a new label never repaints the others, and takes
-/// the next colour in turn that no live label (a running or waiting job's) shows. A label not seen
-/// for `forgetS`, the longest range shown, is forgotten.
+/// Each label's colour, in turn: a label takes the next colour in turn that no live label (a running
+/// or waiting job's) shows, when it is first seen and again when it comes back to life to find its
+/// colour shown, its past runs then repainted; a label already live keeps its colour. A label not
+/// seen for `forgetS`, the longest range shown, is forgotten.
 package struct LabelColors: Sendable {
     static let forgetS: TimeInterval = 24 * 60 * 60
 
     private var colors: [String: (index: Int, seen: Date)] = [:]
     private var next = 0
+    private var live: Set<String> = []
 
     package init() {}
 
@@ -20,20 +22,25 @@ package struct LabelColors: Sendable {
     /// `palette` colours in turn; then those unseen for `forgetS` go.
     package mutating func see(_ labels: [String], live: Set<String> = [], palette: Int = 1, at now: Date) {
         let n = max(1, palette)
-        var shown = Set(live.compactMap { colors[$0].map { $0.index % n } })
+        // Those live before keep their colours; the rest take theirs around them.
+        var shown = Set(live.intersection(self.live).compactMap { colors[$0].map { $0.index % n } })
         for label in labels {
             var index = colors[label]?.index ?? next
-            if colors[label] == nil {
-                // Past the colours shown, unless every one is: then the next in turn.
-                for skip in 0..<n where !shown.contains((next + skip) % n) {
+            let waking = live.contains(label) && !self.live.contains(label)
+            if colors[label] == nil || waking && shown.contains(index % n) {
+                // Past the colours shown; when every one is, a new label takes the next in turn and
+                // one come back keeps its own.
+                if let skip = (0..<n).first(where: { !shown.contains((next + $0) % n) }) {
                     index = next + skip
-                    break
+                    next = index + 1
+                } else if colors[label] == nil {
+                    next += 1
                 }
-                next = index + 1
             }
             if live.contains(label) { shown.insert(index % n) }
             colors[label] = (index, now)
         }
+        self.live = live
         colors = colors.filter { now.timeIntervalSince($0.value.seen) < Self.forgetS }
     }
 }

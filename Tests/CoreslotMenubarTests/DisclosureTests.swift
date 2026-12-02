@@ -1,3 +1,4 @@
+import CoreslotKit
 import Foundation
 import SwiftUI
 import Testing
@@ -46,14 +47,17 @@ import Testing
 
 @Suite struct PaletteTests {
     // Mutation: give the jobs green, outside's third; red. Mutation: give them teal, cyan's twin; red.
-    // Mutation: one colour for two zones; red.
-    @Test func noJobColourOrItsTwinColoursAnythingElse() {
+    // Mutation: one colour for two zones; red. Mutation: a reason, chip or badge tone back to blue
+    // (`case .cyan: .blue`); red. Mutation: the header's tight dot back to yellow; red.
+    @MainActor @Test func noJobColourOrItsTwinColoursAnythingElse() {
         let twins: [Color: Color] = [.pink: .red, .red: .pink, .cyan: .teal, .teal: .cyan]
         let jobs = Set(Palette.jobColors + Palette.jobColors.compactMap { twins[$0] })
-        let others = Palette.zoneColors + [Palette.docker, Palette.coreslot, Palette.compressed, Palette.free, .orange]
+        let bar = Palette.zoneColors + [Palette.docker, Palette.coreslot, Palette.compressed, Palette.free, .orange]
+        // Red, pink's twin, is kept where it means danger: a reason, a badge, the header's dot; never on the bar.
+        let tones = ReasonTone.allCases.map(toneColor) + [PopoverModel.Tone.calm, .tight, .critical, .unknown].map(HeaderView.dot)
         #expect(Palette.jobColors.count == 4 && Set(Palette.jobColors).count == 4)
         #expect(Palette.zoneColors.count == 6 && Set(Palette.zoneColors).count == 6 && Palette.zoneColors[Palette.otherIndex] == .gray)
-        #expect(jobs.isDisjoint(with: others))
+        #expect(jobs.isDisjoint(with: bar) && jobs.subtracting([.red]).isDisjoint(with: tones))
     }
 
     // Mutation: draw zones solid (drop `.zone` from the hatched); red. Mutation: hatch a job's use; red.

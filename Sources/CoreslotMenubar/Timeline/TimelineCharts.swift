@@ -169,7 +169,7 @@ struct TimelineStrip: View {
                     .accessibilityHidden(true)
             }
             FlowLayout(spacing: 14) {
-                ForEach(strip.legend, id: \.reason) { Swatch(color: reasonColor($0.reason), text: $0.name) }
+                ForEach(strip.legend, id: \.reason) { HatchSwatch(color: reasonColor($0.reason), text: $0.name) }
                 HatchSwatch(text: "waiting, no reason recorded")
             }
             .padding(.leading, TimelineView.gutter)
@@ -184,7 +184,9 @@ struct TimelineStrip: View {
         }
         for r in strip.reasons {
             let rect = CGRect(x: px(r.fromNS), y: 0, width: max(1, px(r.toNS) - px(r.fromNS)), height: size.height)
-            context.fill(Path(rect), with: reasonColor(Store.reasonKey(r.reason)))
+            // Over the plain waiting hatch beneath, which would cross its strokes.
+            context.fill(Path(rect), with: Color(nsColor: .windowBackgroundColor))
+            Palette.hatch(&context, rect, reasonColor(Store.reasonKey(r.reason)))
         }
         nowLine(&context, size, at: model.x(model.nowNS))
     }
@@ -325,13 +327,11 @@ func reasonColor(_ key: String) -> Color { toneColor(Words.reasons.first(where: 
 func toneColor(_ tone: ReasonTone?) -> Color {
     switch tone {
     case .orange: .orange
-    case .blue: .blue
-    case .teal: .teal
+    case .cyan: .cyan
     case .gray: .gray
     case .red: .red
-    case .pink: .pink
-    case .purple: .purple
     case .mint: .mint
+    case .green: .green
     case .brown: .brown
     case nil: .gray
     }
@@ -352,11 +352,12 @@ private struct Swatch: View {
 }
 
 private struct HatchSwatch: View {
+    var color: Color = .secondary
     let text: String
 
     var body: some View {
         HStack(spacing: 4) {
-            Sketch { context, size in Palette.hatch(&context, CGRect(origin: .zero, size: size), .secondary) }.frame(width: 10, height: 8)
+            Sketch { context, size in Palette.hatch(&context, CGRect(origin: .zero, size: size), color) }.frame(width: 10, height: 8)
             Text(text)
         }
         .font(.caption)

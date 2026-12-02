@@ -13,7 +13,7 @@ enum Palette {
     /// in the same order, as the two blocks sit apart on the bar.
     static let zoneColors: [Color] = [.cyan, .mint, .green, .orange, .brown, .gray]
     static let otherIndex = 5
-    /// Docker's part of the bar while it has no zones, and its VM's own bar.
+    /// The containers on Docker's own bar; the VM itself is Other's grey there and on the main bar.
     static let docker = Color.teal
     /// Outside coreslot in the timeline's chart.
     static let outside = Color.secondary.opacity(0.55)
@@ -27,9 +27,8 @@ enum Palette {
     static func fill(_ kind: MemoryModel.Kind) -> Color {
         switch kind {
         case .hold(let c), .holdReserved(let c): label(c)
-        case .outside: zoneColors[otherIndex]
+        case .outside, .docker: zoneColors[otherIndex]
         case .zone(_, let i): zoneColors[i % zoneColors.count]
-        case .docker: docker
         case .compressed: compressed
         case .used: coreslot
         case .reserved(let short): short ? .orange : coreslot
