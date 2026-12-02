@@ -1,69 +1,35 @@
 import AppKit
 import SwiftUI
 
-/// Label colours, categorical: a label keeps its index for as long as the app knows it.
+/// Apple's system colours, split: the jobs' own, solid, and the rest's, hatched, so no job's
+/// colour is ever seen on anything else. A job's reserve beyond use is hatched in its own colour.
 enum Palette {
-    /// Indigo is coreslot's own, so no label takes it.
-    private static let colors: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .mint, .brown, .cyan, .yellow]
+    /// The jobs' colours, solid, each label's in turn (`LabelColors`). Neither these nor their near
+    /// twins (red for pink, teal for cyan) colour anything else.
+    static let jobColors: [Color] = [.blue, .purple, .pink, .yellow]
+    /// coreslot's own, and its reserve's while there is room for it.
     static let coreslot = Color.indigo
-    /// Docker's slate.
-    static let docker = Color(red: 0.42, green: 0.48, blue: 0.56)
+    /// Every zone's, hatched: outside's `Zone.named` largest, then Other's grey; Docker's take the
+    /// same, in the same order, as the two blocks sit apart on the bar. Orange means memory is short
+    /// or tight; no app, zone or job uses it.
+    static let zoneColors: [Color] = [.cyan, .mint, .green, .brown, .gray]
+    static let otherIndex = 4
+    /// The containers on Docker's own bar; the VM itself is Other's grey there and on the main bar.
+    static let docker = Color.teal
+    /// Outside coreslot in the timeline's chart.
     static let outside = Color.secondary.opacity(0.55)
-    /// The compressor's RAM: a grey of outside's family under strokes (`compressedHatch`), a system tone and no
-    /// app's hue, apart from the free tone and from hatching.
-    static let compressed = Hue(0xC0C0C6, 0x5B5B61).color
+    /// The compressor's RAM: a grey darker than Other's in the light, lighter in the dark.
+    static let compressed = Hue(0x48484A, 0xD1D1D6).color
     /// Free for new commands: a light green, apart from the reserve's grey and the empty track.
     static let free = Hue(0xC4E3C9, 0x34543B).color
-    /// Each zone's own hue, light and dark: outside's dusty sand, sage, mauve, olive and clay;
-    /// Docker's steel, cyan-grey, indigo-grey, teal-blue and periwinkle. Muted (chroma 13 to 22,
-    /// the jobs' colours 25 and more), far from the warning orange and the reserve's indigo, and
-    /// in lightness turn by turn, so neighbours differ by 12 or more in ΔE2000 and any two of a
-    /// family by 9 or more, the two families by 10 or more.
-    /// The sixth, plum, is Other's (`otherIndex`): 11.6 or more from the five, 13 or more from Docker's, 12 or more from the greys.
-    static let outsideHues = [Hue(0xCEBCA1, 0x897A64), Hue(0x8DA793, 0x516656), Hue(0xCCB1C4, 0x8A7383), Hue(0xA09F84, 0x60604A), Hue(0xD1AAA3, 0x8A6B65),
-                              Hue(0xA88AA6, 0x6B5469)]
-    static let otherIndex = 5
-    static let dockerHues = [Hue(0x5990A9, 0x6797AE), Hue(0x88B0B3, 0x92B7BA), Hue(0x5C627E, 0x636986), Hue(0x4C7C83, 0x56838A), Hue(0xA0ABC8, 0xAEB9D4)]
-    private static let hueColors = (outside: outsideHues.map(\.color), docker: dockerHues.map(\.color))
 
-    static func label(_ index: Int) -> Color { colors[index % colors.count] }
-
-    /// Compressed memory is always hatched the other way from coreslot's reserve: grey strokes
-    /// falling left to right, 2.5 pt apart, over the compressor's grey, where the reserve's rise in
-    /// its own colour 3 pt apart; each stroke cut to the rectangle, half a stroke inside it.
-    static func compressedHatch(_ sketch: inout Sketcher, _ rect: CGRect) {
-        guard rect.width > 0, rect.height > 0 else { return }
-        sketch.fill(Path(rect), with: compressed)
-        let r = rect.insetBy(dx: 0.5, dy: 0.5)
-        guard r.width > 0, r.height > 0 else { return }
-        var lines = Path()
-        var x = rect.minX - rect.height
-        while x < r.maxX {
-            // A stroke falls one point for each point it runs right, from (x, rect.minY).
-            let (from, to) = (max(x + r.minY - rect.minY, r.minX), min(x + r.maxY - rect.minY, r.maxX))
-            if from < to {
-                lines.move(to: CGPoint(x: from, y: rect.minY + (from - x)))
-                lines.addLine(to: CGPoint(x: to, y: rect.minY + (to - x)))
-            }
-            x += 2.5
-        }
-        sketch.stroke(lines, with: Color.primary.opacity(0.5), lineWidth: 1)
-    }
-
-    /// A zone: its own hue over its family's tone, outside's grey or Docker's slate. Closed, the
-    /// hue is a faint tint at 0.2, neighbours 3 to 8 apart in ΔE2000, and the part still reads as
-    /// one; `sharp`, while its own block is open, the hue whole, as its row's swatch shows it.
-    static func zone(_ sketch: inout Sketcher, _ rect: CGRect, docker: Bool, index: Int, sharp: Bool) {
-        sketch.fill(Path(rect), with: docker ? self.docker : outside)
-        let hues = docker ? hueColors.docker : hueColors.outside
-        sketch.fill(Path(rect), with: hues[index % hues.count].opacity(sharp ? 1 : 0.2))
-    }
+    static func label(_ index: Int) -> Color { jobColors[index % jobColors.count] }
 
     static func fill(_ kind: MemoryModel.Kind) -> Color {
         switch kind {
         case .hold(let c), .holdReserved(let c): label(c)
-        case .outside, .zone(docker: false, _): outside
-        case .docker, .zone(docker: true, _): docker
+        case .outside, .docker: zoneColors[otherIndex]
+        case .zone(_, let i): zoneColors[i % zoneColors.count]
         case .compressed: compressed
         case .used: coreslot
         case .reserved(let short): short ? .orange : coreslot
@@ -72,21 +38,21 @@ enum Palette {
         }
     }
 
-    /// A bar part or swatch of this kind: hatched as the reserve, hatched as compressed memory, or plain.
+    /// A bar part or swatch of this kind, hatched or plain.
     static func draw(_ sketch: inout Sketcher, _ rect: CGRect, _ kind: MemoryModel.Kind) {
-        if hatched(kind) { hatch(&sketch, rect, fill(kind)) } else if kind == .compressed { compressedHatch(&sketch, rect) } else { sketch.fill(Path(rect), with: fill(kind)) }
+        if hatched(kind) { hatch(&sketch, rect, fill(kind)) } else { sketch.fill(Path(rect), with: fill(kind)) }
     }
 
-    /// The parts drawn hatched: what coreslot reserves beyond use.
+    /// Everything but a job's use, coreslot's, free memory and the reserve is hatched, one way.
     static func hatched(_ kind: MemoryModel.Kind) -> Bool {
         switch kind {
-        case .reserved, .holdReserved: true
-        default: false
+        case .hold, .used, .room, .reserve: false
+        case .holdReserved, .reserved, .outside, .zone, .docker, .compressed: true
         }
     }
 
-    /// Waiting is always hatching: diagonal strokes over a faint fill of the same colour, each
-    /// stroke cut to the rectangle, half a stroke inside it.
+    /// The one hatching: strokes rising left to right, 3 pt apart, over a faint fill of the same
+    /// colour, each stroke cut to the rectangle, half a stroke inside it.
     static func hatch(_ sketch: inout Sketcher, _ rect: CGRect, _ color: Color) {
         guard rect.width > 0, rect.height > 0 else { return }
         sketch.fill(Path(rect), with: color.opacity(0.18))
@@ -107,14 +73,14 @@ enum Palette {
     }
 }
 
-/// A row's zone on the bar, as its open block draws it; the same room is kept for a row without one.
+/// A row's zone on the bar, as the bar draws it; the same room is kept for a row without one.
 struct ZoneSwatch: View {
     let docker: Bool
     let zone: Int?
 
     var body: some View {
         Sketch { context, size in
-            if let zone { Palette.zone(&context, CGRect(origin: .zero, size: size), docker: docker, index: zone, sharp: true) }
+            if let zone { Palette.draw(&context, CGRect(origin: .zero, size: size), .zone(docker: docker, index: zone)) }
         }
         .frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2)).accessibilityHidden(true)
     }

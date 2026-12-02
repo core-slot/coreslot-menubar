@@ -69,6 +69,18 @@ private func docker(_ change: @escaping (inout [String: Any]) -> Void) -> (inout
         #expect(m.zones(vmMiB: 1300) == nil && m.zones(vmMiB: 1301)?.restMiB == 0)
     }
 
+    // Five containers: the four largest are zones, the fifth is in the rest with the VM itself.
+    // Mutation: five named zones again (`Zone.named = 5`); "e" is a zone, red.
+    @Test func aFifthContainerIsInTheRest() throws {
+        let m = DockerModel(try reading(docker { d in
+            d["containers"] = zip(["a", "b", "c", "d", "e"], [500, 400, 300, 200, 100]).map { name, mib in
+                ["id": String(repeating: name, count: 64), "name": name, "image": "img", "project": "", "usage_mib": mib, "limit_mib": 4096] as [String: Any]
+            }
+        }))
+        let z = try #require(m.zones(vmMiB: 16494))
+        #expect(z.zones.map(\.name) == ["a", "b", "c", "d"] && z.restMiB == 16494 - 1400)
+    }
+
     // Mutation: show the footprint when `identified` is false; red.
     @Test func anUnidentifiedVMHasNoFootprint() throws {
         let m = DockerModel(try reading(docker { d in

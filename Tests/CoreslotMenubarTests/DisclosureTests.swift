@@ -1,4 +1,6 @@
+import CoreslotKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import CoreslotMenubar
 
@@ -41,27 +43,33 @@ import Testing
         d.popoverClosed()
         #expect(d == Disclosures())
     }
+}
 
-    // Mutation: read the other block's state (`self[docker ? .outside : .docker]`); red.
-    // Mutation: sharpen every part while a block is open; the plain parts go sharp, red.
-    @Test(arguments: [Disclosures.Block.outside, .docker])
-    func eachFamilySharpensWithItsOwnBlock(_ block: Disclosures.Block) {
-        var d = Disclosures()
-        let (mine, other) = block == .docker ? (true, false) : (false, true)
-        #expect(!d.sharpens(.zone(docker: mine, index: 0)))
-        d.lineClicked(block)
-        #expect(d.sharpens(.zone(docker: mine, index: 2)) && !d.sharpens(.zone(docker: other, index: 2)))
-        #expect(!d.sharpens(.outside) && !d.sharpens(.docker))
+@Suite struct PaletteTests {
+    // Mutation: give the jobs green, outside's third; red. Mutation: give them teal, cyan's twin; red.
+    // Mutation: one colour for two zones; red. Mutation: a reason, chip or badge tone back to blue
+    // (`case .cyan: .blue`); red. Mutation: the header's tight dot back to yellow; red.
+    // Orange means memory is short or tight: no zone or job has it. Mutation: orange back among the
+    // zones; red. Mutation: orange among the jobs; red.
+    @MainActor @Test func noJobColourOrItsTwinColoursAnythingElse() {
+        let twins: [Color: Color] = [.pink: .red, .red: .pink, .cyan: .teal, .teal: .cyan]
+        let jobs = Set(Palette.jobColors + Palette.jobColors.compactMap { twins[$0] })
+        let bar = Palette.zoneColors + [Palette.docker, Palette.coreslot, Palette.compressed, Palette.free, .orange]
+        // Red, pink's twin, is kept where it means danger: a reason, a badge, the header's dot; never on the bar.
+        let tones = ReasonTone.allCases.map(toneColor) + [PopoverModel.Tone.calm, .tight, .critical, .unknown].map(HeaderView.dot)
+        #expect(Palette.jobColors.count == 4 && Set(Palette.jobColors).count == 4)
+        #expect(Palette.zoneColors.count == 5 && Set(Palette.zoneColors).count == 5 && Palette.zoneColors[Palette.otherIndex] == .gray)
+        #expect(Palette.zoneColors.count == Zone.named + 1 && !(Palette.zoneColors + Palette.jobColors).contains(.orange))
+        #expect(jobs.isDisjoint(with: bar) && jobs.subtracting([.red]).isDisjoint(with: tones))
     }
 
-    // Mutation: one hue for every zone of a family; red. Mutation: Docker's hues outside's; red.
-    @Test func eachZoneHasItsOwnHueAndTheFamiliesShareNone() {
-        let (outside, docker) = (Palette.outsideHues, Palette.dockerHues)
-        // Outside's sixth is Other's.
-        for (hues, n) in [(outside, 6), (docker, 5)] {
-            #expect(hues.count == n && Set(hues.map(\.light)).count == n && Set(hues.map(\.dark)).count == n)
-        }
-        #expect(Set(outside.map(\.light)).isDisjoint(with: docker.map(\.light)) && Set(outside.map(\.dark)).isDisjoint(with: docker.map(\.dark)))
+    // Mutation: draw zones solid (drop `.zone` from the hatched); red. Mutation: hatch a job's use; red.
+    // Mutation: draw compressed memory solid; red.
+    @Test func onlyTheJobsCoreslotFreeMemoryAndTheReserveArePlain() {
+        let plain: [MemoryModel.Kind] = [.hold(color: 0), .used, .room, .reserve]
+        let hatched: [MemoryModel.Kind] = [.holdReserved(color: 0), .reserved(short: false), .reserved(short: true), .outside,
+                                           .zone(docker: false, index: 0), .zone(docker: true, index: 4), .docker, .compressed]
+        #expect(plain.allSatisfy { !Palette.hatched($0) } && hatched.allSatisfy(Palette.hatched))
     }
 }
 

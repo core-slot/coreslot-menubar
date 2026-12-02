@@ -42,7 +42,7 @@ struct DockerSection: View {
                 for part in model.bar {
                     let rect = CGRect(x: x, y: 0, width: size.width * Double(part.mib) / total, height: size.height)
                     x += rect.width
-                    context.fill(Path(rect), with: Self.color(part.kind))
+                    Self.draw(&context, rect, part.kind)
                 }
             }
             .frame(height: 8)
@@ -51,7 +51,8 @@ struct DockerSection: View {
             FlowLayout {
                 ForEach(model.bar, id: \.text) { part in
                     HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 2).fill(Self.color(part.kind)).frame(width: 8, height: 8)
+                        Sketch { context, size in Self.draw(&context, CGRect(origin: .zero, size: size), part.kind) }
+                            .frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2))
                         Text(part.text)
                     }
                 }
@@ -89,11 +90,12 @@ struct DockerSection: View {
         }
     }
 
-    private static func color(_ kind: DockerModel.Part.Kind) -> Color {
+    /// The containers in Docker's colour and the VM itself in Other's grey, hatched as every part of a block is.
+    private static func draw(_ sketch: inout Sketcher, _ rect: CGRect, _ kind: DockerModel.Part.Kind) {
         switch kind {
-        case .containers: Palette.docker
-        case .vm: Palette.docker.opacity(0.4)
-        case .mayTake: Color.primary.opacity(0.07)
+        case .containers: Palette.hatch(&sketch, rect, Palette.docker)
+        case .vm: Palette.hatch(&sketch, rect, Palette.zoneColors[Palette.otherIndex])
+        case .mayTake: sketch.fill(Path(rect), with: Color.primary.opacity(0.07))
         }
     }
 }

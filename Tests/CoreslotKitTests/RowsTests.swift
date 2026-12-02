@@ -38,7 +38,7 @@ private func check(_ change: [String: Any] = [:]) throws -> StatusDocument.Hold 
         #expect(Badges(doc.holds[2], watch: w).all.map(\.text) == ["do not stop", "started now"] && Badges(doc.holds[2], watch: w).more == nil)
         let every = Badges(try check(["stops": 2, "quiet": true, "no_stop": true, "forced": true, "no_cpu_s": 3900]), watch: w)
         #expect(every.all.map(\.text) == ["next to stop", "stopped twice", "quiet", "do not stop", "started now", "idle 1h 05m"])
-        #expect(every.all.map(\.tone) == [.red, .purple, .mint, .gray, .blue, .gray])
+        #expect(every.all.map(\.tone) == [.red, .gray, .mint, .gray, .cyan, .gray])
         #expect(every.shown.map(\.text) == ["next to stop", "stopped twice"])
         #expect(every.more?.text == "+4" && every.more?.hover == "quiet\ndo not stop\nstarted now\nidle 1h 05m")
         #expect(every.all[1].hover == "a reserve set by hand ends with a stop")

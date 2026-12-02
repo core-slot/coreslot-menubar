@@ -160,12 +160,12 @@ enum Present {
         .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
         outside("outside", open: false),
         outside("outside-open", open: true),
-        // Other open: the apps past the five largest, with Quit, and system and other users.
+        // Other open: the apps past the largest, with Quit, and system and other users.
         outside("outside-other", open: true, otherOpen: true),
         // The pointer on the bar's second part, its text under the bar; the reserve's item held down.
         { var v = outside("bar-hover", open: false); v.pointsAt = 1; return v }(),
         .init(name: "bar-pressed", fixture: "v2-busy", presses: .reserve),
-        // Lint short while the five come to more than the outside part: they are scaled to fit.
+        // Lint short while the largest come to more than the outside part: they are scaled to fit.
         outside("outside-short", open: false, headroomMiB: 20000),
         // A 48 GiB Mac, the holds at three quarters, outside 27.4 GiB; two browsers mostly
         // compressed or in swap, the compressor holding 35.2 GiB in 14 GiB of RAM, 15 GiB in swap.
@@ -177,6 +177,8 @@ enum Present {
                 if h["target_mib"] != nil { h["target_mib"] = 2304 }
             }
         }, outside: true, compressed: true),
+        // Three jobs, the outside and Docker blocks open: every colour of the bar.
+        { var v = outside("palette", open: true); v.dockerOpen = true; return v }(),
         // 1.3 GiB short: the reserved part cut to free memory beside the reserve, in the warning tint.
         .init(name: "bar-shortfall", fixture: "v2-busy", change: {
             edit(&$0, "mem") { $0.merge(["headroom_mib": 10000, "room_mib": -1310, "free_mib": 0, "reserved_mib": 12492]) { $1 } }

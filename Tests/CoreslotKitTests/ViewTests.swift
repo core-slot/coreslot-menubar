@@ -297,10 +297,11 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         #expect(Words.reason(.init(reason: "behind_ticket"), needMiB: 1, realMemory: false, ageS: 5) == "Waits its turn")
     }
 
-    // Mutation: drop the `restart_` row of `Words.reasons`; a restart's reason has no name, red. Mutation: give `behind_head` `room_short`'s tone, red.
+    // Mutation: drop the `restart_` row of `Words.reasons`; a restart's reason has no name, red. Reasons may
+    // share a tone, as the legend names each (`eachReasonsTone`).
     @Test func theReasonsHaveNamesForTheLegend() {
         let codes = ["room_short", "behind_head", "behind_ticket", "section_busy", "watch_level", "watch_spacing", "restart_calm", "quiet", "idle_growing"]
-        #expect(Set(codes.compactMap(Words.reasonName)).count == codes.count && Set(Words.reasons.map(\.tone)).count == codes.count)
+        #expect(Set(codes.compactMap(Words.reasonName)).count == codes.count)
         #expect(Words.reasonName("restart_margin") == Words.reasonName("restart_calm") && Words.reasonName("new_code") == nil)
     }
 
@@ -309,8 +310,8 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
     // (the yield, Docker's VM wait) have no row: an older coreslot's code reads as unknown.
     @Test func eachReasonsTone() {
         let tones = Dictionary(uniqueKeysWithValues: Words.reasons.map { ($0.key, $0.tone) })
-        #expect(tones == ["room_short": .orange, "behind_head": .blue, "behind_ticket": .teal, "section_busy": .gray, "watch_level": .red,
-                          "watch_spacing": .pink, "restart_": .purple, "quiet": .mint, "idle_growing": .brown])
+        #expect(tones == ["room_short": .orange, "behind_head": .cyan, "behind_ticket": .cyan, "section_busy": .gray, "watch_level": .red,
+                          "watch_spacing": .red, "restart_": .brown, "quiet": .mint, "idle_growing": .green])
         for cut in ["yielding", "vm_room_short", "docker_no_reading"] { #expect(Words.reasonName(cut) == nil, "\(cut)") }
     }
 
@@ -408,5 +409,56 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         c.see([], at: t0.addingTimeInterval(day))
         c.see(["c"], at: t0.addingTimeInterval(day))
         #expect(c["a"] == nil && c["b"] == 1 && c["c"] == 2 && c.labels == ["b", "c"])
+    }
+
+    // Mutation: take the next colour in turn whatever is shown (drop the skip); "g" takes "c"'s, red.
+    // Mutation: do not count a new live label as shown (drop the insert); "y" takes "x"'s colour, red.
+    @Test func aNewLabelTakesTheNextColourNoLiveLabelShows() {
+        var c = LabelColors()
+        let t = Date(timeIntervalSince1970: 0)
+        c.see(["a", "b", "c"], live: ["a", "b", "c"], palette: 4, at: t)
+        c.see(["c", "d"], live: ["c", "d"], palette: 4, at: t)
+        #expect(c["a"] == 0 && c["b"] == 1 && c["c"] == 2 && c["d"] == 3)
+        // a and b are done: e and f take their colours, in turn.
+        c.see(["c", "d", "e", "f"], live: ["c", "d", "e", "f"], palette: 4, at: t)
+        #expect(c["e"] == 4 && c["f"] == 5)
+        // d is done; next in turn is 6, c's colour, so g takes 7, d's.
+        c.see(["c", "e", "f", "g"], live: ["c", "e", "f", "g"], palette: 4, at: t)
+        #expect(c["g"] == 7)
+        // e is done: x takes its colour; then every colour is shown, so y takes the next in turn.
+        c.see(["c", "f", "g", "x", "y"], live: ["c", "f", "g", "x", "y"], palette: 4, at: t)
+        #expect(c["x"] == 8 && c["y"] == 9)
+    }
+
+    // Mutation: keep a label's colour when it comes back to life (drop `waking`); "a" stays blue beside "e", red.
+    // Mutation: recolour every label that comes back; "c" leaves its free colour, red.
+    // Mutation: count every live label's colour as shown, its own too (drop `intersection`); "c" leaves its free colour, red.
+    @Test func aLabelBackToLifeTakesAFreeColourIfItsOwnIsShown() {
+        var c = LabelColors()
+        let t = Date(timeIntervalSince1970: 0)
+        c.see(["a", "b", "c", "d"], live: ["a", "b", "c", "d"], palette: 4, at: t)
+        // a and d are done; e comes, and takes a's blue.
+        c.see(["b", "c", "e"], live: ["b", "c", "e"], palette: 4, at: t)
+        #expect(c["e"] == 4)
+        // a starts again while e shows blue: e keeps it, a takes the free yellow.
+        c.see(["a", "b", "c", "e"], live: ["a", "b", "c", "e"], palette: 4, at: t)
+        #expect(c["e"] == 4 && c["a"] == 7)
+        // All but b end; c comes back to find its colour free: it keeps it.
+        c.see(["b"], live: ["b"], palette: 4, at: t)
+        c.see(["b", "c"], live: ["b", "c"], palette: 4, at: t)
+        #expect(c["c"] == 2)
+    }
+
+    // A reading that failed (no document) says nothing of what is live: no job is taken to have
+    // stopped and come back. Mutation: read nil as nothing live (`live ?? []`); e changes colour, red.
+    @Test func aFailedReadingRepaintsNoLiveJob() {
+        var c = LabelColors()
+        let t = Date(timeIntervalSince1970: 0)
+        c.see(["a", "b", "c", "d", "e"], live: ["a", "b", "c", "d", "e"], palette: 4, at: t)
+        c.see(["a", "c", "d", "e"], live: ["a", "c", "d", "e"], palette: 4, at: t)
+        #expect(c["a"] == 0 && c["e"] == 4)
+        c.see([], live: nil, palette: 4, at: t)
+        c.see(["a", "c", "d", "e"], live: ["a", "c", "d", "e"], palette: 4, at: t)
+        #expect(c["a"] == 0 && c["c"] == 2 && c["d"] == 3 && c["e"] == 4)
     }
 }

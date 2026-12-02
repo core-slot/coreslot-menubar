@@ -64,7 +64,7 @@ struct HeaderView: View {
     static func dot(_ tone: PopoverModel.Tone) -> Color {
         switch tone {
         case .calm: .green
-        case .tight: .yellow
+        case .tight: .orange
         case .critical: .red
         case .unknown: .gray
         }

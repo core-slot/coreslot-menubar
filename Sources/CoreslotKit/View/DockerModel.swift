@@ -36,11 +36,11 @@ package struct DockerModel: Equatable, Sendable {
     /// Each container's usage, and theirs together, for the bar's zones.
     private var sizes: [Zone] = [], sizesMiB: Int64 = 0
 
-    /// The main bar's Docker part (`vmMiB`) in its largest containers, five at most, largest
-    /// first, as the rows; the rest is the VM itself. None when the containers come to more than
-    /// the part, which they do whenever they report more than the footprint.
+    /// The main bar's Docker part (`vmMiB`) in its largest containers, `Zone.named` at most,
+    /// largest first, as the rows; the rest is the VM itself and the other containers. None when
+    /// the containers come to more than the part, which they do whenever they report more than the footprint.
     package func zones(vmMiB: Int64) -> (zones: [Zone], restMiB: Int64)? {
-        Zone.five(sizes, of: vmMiB, whole: sizesMiB)
+        Zone.top(sizes, of: vmMiB, whole: sizesMiB)
     }
 
     /// Nothing was asked for, the coreslot does not know `--docker`, or Docker reading is `off`

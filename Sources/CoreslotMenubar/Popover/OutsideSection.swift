@@ -109,7 +109,7 @@ struct OutsideSection: View {
     }
 }
 
-/// The outside block's list: the five largest, against the next job's shortfall, with Quit
+/// The outside block's list: the largest, against the next job's shortfall, with Quit
 /// behind a confirmation; then Other, which opens to what is past them; the compressor.
 struct OutsideListView: View {
     let store: Store
@@ -140,8 +140,8 @@ struct OutsideListView: View {
                                    tone: tone(row.ramMiB, row.compressedMiB), offer: store.quitting.offer(row.app, now: store.now),
                                    quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
                 }
-                ForEach(list.rows.filter { list.inFive($0.app.processIdentifier) }, id: \.app.processIdentifier) { row($0, zone($0.app.processIdentifier)) }
-                if list.inFive(nil) { YoursView(list: list, zone: zone(nil), tone: tone(list.yours.ramMiB, list.yours.compressedMiB), open: $yoursOpen) }
+                ForEach(list.rows.filter { list.inTop($0.app.processIdentifier) }, id: \.app.processIdentifier) { row($0, zone($0.app.processIdentifier)) }
+                if list.inTop(nil) { YoursView(list: list, zone: zone(nil), tone: tone(list.yours.ramMiB, list.yours.compressedMiB), open: $yoursOpen) }
                 if let other = list.other(outsideMiB: outsideMiB) {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { otherOpen.toggle() } } label: {
                         HStack(spacing: 6) {
@@ -178,7 +178,7 @@ struct OutsideListView: View {
                 }
                 if let line = list.compressorLine(outsideMiB: outsideMiB) {
                     HStack {
-                        Sketch { context, size in Palette.compressedHatch(&context, CGRect(origin: .zero, size: size)) }
+                        Sketch { context, size in Palette.draw(&context, CGRect(origin: .zero, size: size), .compressed) }
                             .frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2)).accessibilityHidden(true)
                         Text(line.text)
                         Spacer(minLength: 6)
@@ -291,8 +291,9 @@ private struct OutsideRowView: View {
     }
 }
 
-/// A row's memory in RAM, solid in its zone's hue (outside's grey without one), then its
-/// compressed memory, hatched, against the list's one scale; under the name, clear of the size.
+/// A row's memory in RAM, hatched in its zone's colour (Other's grey without one), then its
+/// compressed memory in the compressor's grey, against the list's one scale; under the name,
+/// clear of the size.
 /// Hidden from VoiceOver: the detail line reads the two figures.
 private struct TwoToneBar: View {
     let tone: OutsideList.TwoTone
@@ -302,8 +303,8 @@ private struct TwoToneBar: View {
         Sketch { context, size in
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .primary.opacity(0.08))
             let ram = CGRect(x: 0, y: 0, width: size.width * tone.ram, height: size.height)
-            if let zone { Palette.zone(&context, ram, docker: false, index: zone, sharp: true) } else { context.fill(Path(ram), with: Palette.outside) }
-            Palette.compressedHatch(&context, CGRect(x: ram.maxX, y: 0, width: size.width * tone.compressed, height: size.height))
+            Palette.draw(&context, ram, .zone(docker: false, index: zone ?? Palette.otherIndex))
+            Palette.draw(&context, CGRect(x: ram.maxX, y: 0, width: size.width * tone.compressed, height: size.height), .compressed)
         }
         .frame(height: 4)
         .clipShape(Capsule())
