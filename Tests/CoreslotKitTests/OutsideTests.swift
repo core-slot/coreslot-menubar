@@ -184,18 +184,21 @@ private let dockerProcesses = [
         #expect(z.zones.map(\.name) == ["Browser", "Code Editor", "Your other processes", "Chat", "Notes", "Other"])
         #expect(z.zones.map(\.mib) == [3000, 1100, 700, 500, 300, 1400] && z.zones.map(\.pid) == [100, 200, nil, 300, 400, nil])
         #expect(z.zones.map(\.other) == [false, false, false, false, false, true] && z.restMiB == 0 && z.zones[0].hover == "Browser: 2.9 GiB in RAM")
-        #expect(z.zones.last?.hover == "Other: about 1.4 GiB in RAM: 1 more app")
+        // No compressor was read: the 1.2 GiB past the apps holds its RAM, and Other says so.
+        #expect(z.zones.last?.hover == "Other: about 1.4 GiB in RAM: 1 more app and system, other users and the compressor")
     }
 
     // Mail is sixth by RAM: it is Other's, with system and other users once the compressor is read.
     // Mutation: Other from the rows past five by footprint; Mail stays among them, red.
     // Mutation: leave system and other users out of Other; red at 50000.
     // Mutation: put the person's other processes in Other whether or not they are among the five; red.
+    // Mutation: leave the system's part out of Other while the compressor is unread (the 0.2.1 review's P2); red.
+    // Mutation: call it "System and other users" while it holds the compressor's RAM; red.
     @Test func otherHoldsWhatIsPastTheFive() throws {
         let c = try compressed()
         #expect(c.inFive(nil) && c.inFive(400) && !c.inFive(500))
         let small = try #require(c.other(outsideMiB: segment))
-        #expect(small.rows.map(\.name) == ["Mail"] && !small.yours && small.systemMiB == 0)
+        #expect(small.rows.map(\.name) == ["Mail"] && !small.yours && small.systemMiB == 0 && small.systemName == "System and other users")
         #expect(small.mib == 900 && small.ramMiB == 700 && small.detail == "in RAM 0.7")
         let wide = try #require(c.other(outsideMiB: 50000))
         #expect(wide.systemMiB == 8577 && wide.mib == 900 + 8577 && wide.ramMiB == 700 + 8577)
@@ -205,8 +208,11 @@ private let dockerProcesses = [
                              p(500, 1, 11, 500, ram: 500), p(900, 1, 12, 300, "node", ram: 200, cmp: 100)],
                             [App(100, "A"), App(200, "B"), App(300, "C"), App(400, "D"), App(500, "E")])
         let other = try #require(past.other(outsideMiB: 4000))
-        #expect(other.rows.isEmpty && other.yours && other.systemMiB == nil && other.compressedMiB == 100 && other.parts == "your other processes")
-        #expect(try list().other(outsideMiB: 7000).map(\.parts) == "1 more app")
+        #expect(other.rows.isEmpty && other.yours && other.systemMiB == 300 && other.compressedMiB == 100)
+        #expect(other.parts == "your other processes and system, other users and the compressor")
+        // No compressor reading (`SystemMemory()`): the system's part is counted with its RAM in it, and named so.
+        let unread = try #require(try list().other(outsideMiB: 7000))
+        #expect(unread.systemMiB == 1200 && unread.ramMiB == 1400 && unread.mib == 1400 && unread.systemName == "System, other users and the compressor")
     }
 
     // Mutation: draw the five unscaled; they and the compressor run 377 MiB past the part, red.
@@ -342,7 +348,7 @@ private let dockerProcesses = [
     @Test func anEmptyScanIsAllOther() throws {
         let z = try scan([], []).zones(outsideMiB: 7000)
         #expect(z.zones.map(\.mib) == [7000] && z.zones[0].other && z.restMiB == 0)
-        #expect(z.zones[0].hover == "Other: about 6.8 GiB in RAM: system and other users")
+        #expect(z.zones[0].hover == "Other: about 6.8 GiB in RAM: system, other users and the compressor")
     }
 }
 
