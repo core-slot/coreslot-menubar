@@ -13,8 +13,9 @@ struct Machine {
     var note: (text: String, until: Date)?
     /// Reads still owed after an action: at once, then 5 s later.
     var rereads = 0
-    /// Its outside, from `ps` there, read every 60 s while its detail is shown; the last kept when a read fails.
-    var outside: OutsideList?
+    /// Its outside, from `ps` there, read every 60 s while its detail is shown, or why the last read
+    /// gave none: never an old list over a failed read. Dropped when its detail closes.
+    var outside: RemoteOutside?
     var outsideAt: Date?
 }
 
@@ -30,8 +31,10 @@ final class HostReader {
     @ObservationIgnored private var reads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var outsideReads: [String: Task<Void, Never>] = [:]
-    /// The machine whose detail is shown: only its outside is read.
-    @ObservationIgnored var shown: String?
+    /// The machine whose detail is shown: only its outside is read, and another's is dropped.
+    @ObservationIgnored var shown: String? {
+        didSet { if let old = oldValue, old != shown { dropOutside(old) } }
+    }
     /// Counts the open popover's seconds: `blocked` reads it, so a reading that turns 60 s old
     /// disables the actions it shows without waiting for another change.
     private var tick = 0
@@ -51,6 +54,7 @@ final class HostReader {
     /// Reads while `open`, each host when due; none once closed.
     func setOpen(_ open: Bool) {
         loop?.cancel()
+        if !open { machines.keys.forEach(dropOutside) }
         loop = !open ? nil : Task { [weak self] in
             while !Task.isCancelled, let self {
                 for h in hosts where machines[h].map({ $0.due.map { now >= $0 } ?? true }) == true { read(h) }
@@ -85,10 +89,19 @@ final class HostReader {
         machines[host]?.outsideAt = now
         let (runner, ssh) = (feed.runner, feed.ssh)
         outsideReads[host] = Task {
-            let list = await CoreslotKit.readOutside(host: host, ssh: ssh, runner: runner, holds: doc.holds, tickets: doc.tickets)
+            let read = await CoreslotKit.readOutside(host: host, ssh: ssh, runner: runner, holds: doc.holds, tickets: doc.tickets)
+            // Dropped meanwhile (closed, another shown, removed): it lands nowhere.
+            guard outsideReads[host] != nil else { return }
             outsideReads[host] = nil
-            if let list, machines[host] != nil { machines[host]?.outside = list }
+            machines[host]?.outside = read
         }
+    }
+
+    /// Forgets `host`'s outside and any read of it in flight, so the next showing reads afresh.
+    private func dropOutside(_ host: String) {
+        outsideReads.removeValue(forKey: host)?.cancel()
+        machines[host]?.outside = nil
+        machines[host]?.outsideAt = nil
     }
 
     /// Runs `action` on `host`, the host captured at the click, only while no other action runs

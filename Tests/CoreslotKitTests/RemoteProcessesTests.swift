@@ -31,6 +31,22 @@ import Testing
         #expect(RemoteProcesses.bundle("/System/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari")?.hasSuffix("/Safari.app") == true)
     }
 
+    // What a hostile or broken host may print: negative, zero and huge pids and sizes, a name of
+    // 10 000 characters, a line cut short. Bad lines are skipped, names cut to 256 scalars, and
+    // 20 000 lines at the largest size sum without trapping.
+    // Mutation: accept any Int64 size; the negative and the 2^60 KiB lines are kept, red (and the sum traps).
+    // Mutation: no cap on the name; red.
+    @Test func aHostileTableIsBoundedAndNeverTraps() throws {
+        let long = String(repeating: "x", count: 10_000)
+        let bad = ["501", " -5 1 501 100 /bin/a", " 0 1 501 100 /bin/b", " 7 -1 501 100 /bin/c", " 8 1 501 -100 /bin/d",
+                   " 9 1 501 1152921504606846976 /bin/e", " 10 1 501 100", " 11 1 501 100 /Applications/\(long).app/Contents/MacOS/x"]
+        let big = (0..<20_000).map { " \(100 + $0) 1 501 \(RemoteProcesses.maxKiB) /opt/tool" }
+        let t = try #require(RemoteProcesses((bad + big).joined(separator: "\n")))
+        #expect(t.entries.count == 20_001 && t.entries.allSatisfy { $0.pid > 0 && $0.resident >= 0 && $0.name.unicodeScalars.count <= 256 })
+        let list = try #require(OutsideScan(table: t, apps: { t.apps }, uid: t.uid, me: -1).scan(holds: [], tickets: [], dockerVMPresent: false, readsMemory: false))
+        #expect(list.yours.ramMiB == 20_000 << 22 && list.yours.name == "Your other processes")
+    }
+
     // Mutation: take the uid of the first process instead of the first line; red.
     @Test func noUidNoTable() {
         #expect(RemoteProcesses("    1     0     0  12000 /sbin/launchd\n") == nil && RemoteProcesses("") == nil)

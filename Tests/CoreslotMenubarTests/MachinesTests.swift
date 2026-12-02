@@ -25,7 +25,7 @@ final class Rig: Sendable {
         try fm.copyItem(at: FakeCoreslot.fixtures.appending(path: fixture), to: dir.appending(path: "status.json"))
         vars = Mutex([
             "FAKE_SSH_LOG": dir.appending(path: "ssh.log").path, "FAKE_CORESLOT_LOG": dir.appending(path: "coreslot.log").path,
-            "FAKE_CORESLOT_FIXTURE": dir.appending(path: "status.json").path, "FAKE_CORESLOT_EXIT": "0", "FAKE_SSH_MODE": "",
+            "FAKE_CORESLOT_FIXTURE": dir.appending(path: "status.json").path, "FAKE_CORESLOT_EXIT": "0", "FAKE_SSH_MODE": "", "FAKE_PS": "",
         ])
     }
 
@@ -34,6 +34,8 @@ final class Rig: Sendable {
     var ssh: URL { dir.appending(path: "fake-ssh") }
     func mode(_ m: String) { vars.withLock { $0["FAKE_SSH_MODE"] = m } }
     func exit(_ code: Int32) { vars.withLock { $0["FAKE_CORESLOT_EXIT"] = "\(code)" } }
+    /// How the fake `ps` answers: "", "fail" or "junk".
+    func ps(_ m: String) { vars.withLock { $0["FAKE_PS"] = m } }
     func edit(_ change: (inout [String: Any]) -> Void) throws {
         let url = dir.appending(path: "status.json")
         var raw = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -156,6 +158,7 @@ private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot
     // Only the machine shown gets `ps`, at once and then every 60 s, not with every 30 s read.
     // Mutation: read the outside of every host each loop; one before any is shown, red.
     // Mutation: read it with every status read (30 s); a second ps at 31 s, red.
+    // Mutation: keep the list once the popover closes (no `dropOutside` in `setOpen`); red.
     @Test func theShownMachinesOutsideIsReadEveryMinute() async throws {
         let rig = try Rig()
         let store = rig.store()
@@ -166,12 +169,40 @@ private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot
         #expect(ps() == 0)
         store.shownHost = "test-host"
         await waitFor("its outside") { store.hostReader.machines["test-host"]?.outside != nil }
-        #expect(store.hostReader.machines["test-host"]?.outside?.rows.map(\.name) == ["Probe"] && ps() == 1)
+        #expect(store.hostReader.machines["test-host"]?.outside?.list?.rows.map(\.name) == ["Probe"] && ps() == 1)
         rig.advance(31)
         await waitFor("the status read 30 s later") { rig.sshCalls.count == 3 }
         #expect(ps() == 1)
         rig.advance(30)
         await waitFor("the outside read 60 s later") { ps() == 2 }
+        store.setVisible(.popover, false)
+        #expect(store.hostReader.machines["test-host"]?.outside == nil)
+    }
+
+    // A failed ps, then one that prints no uid first, then a good one, then another machine shown.
+    // Mutation: keep the last list over a failed read; the list stays, red.
+    // Mutation: no word for a first line that is not a uid (nil for both failures); red.
+    // Mutation: keep the list when another machine is shown (no `dropOutside` in `shown`); red.
+    @Test func aFailedOutsideReadSaysWhyAndDropsTheList() async throws {
+        let rig = try Rig()
+        let store = rig.store(hosts: ["test-host", "other-host"])
+        let outside = { store.hostReader.machines["test-host"]?.outside }
+        store.setVisible(.popover, true)
+        await waitFor("the first read") { store.hostReader.machines["test-host"]?.state.document != nil }
+        store.shownHost = "test-host"
+        await waitFor("its outside") { outside()?.list != nil }
+        rig.ps("fail")
+        rig.advance(61)
+        await waitFor("the failed read") { outside()?.failure != nil }
+        #expect(outside()?.failure == "ps on test-host could not be read" && outside()?.list == nil)
+        rig.ps("junk")
+        rig.advance(61)
+        await waitFor("the unexpected answer") { outside()?.failure?.contains("not a user id") == true }
+        rig.ps("")
+        rig.advance(61)
+        await waitFor("a good read again") { outside()?.list != nil }
+        store.shownHost = "other-host"
+        #expect(outside() == nil)
         store.setVisible(.popover, false)
     }
 

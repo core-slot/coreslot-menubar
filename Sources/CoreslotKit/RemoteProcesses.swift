@@ -18,7 +18,12 @@ package struct RemoteProcesses: ProcessTable {
 
     package func list() -> [ProcessEntry]? { entries }
 
-    /// Nil when the first line is not a uid. A line that does not parse is skipped.
+    /// Bounds on what another host may print: a line past them is skipped, so a hostile or broken
+    /// `ps` cannot make the sums overflow (16 MiB of output is under 2^21 lines, each at most 2^42
+    /// bytes) or a name grow without end.
+    static let maxKiB: Int64 = 1 << 32, maxName = 256
+
+    /// Nil when the first line is not a uid. A line that does not parse, or is out of bounds, is skipped.
     package init?(_ text: String) {
         var lines = text.split(whereSeparator: \.isNewline)[...]
         guard let first = lines.popFirst(), let uid = UInt32(first.trimmingCharacters(in: .whitespaces)) else { return nil }
@@ -32,8 +37,8 @@ package struct RemoteProcesses: ProcessTable {
                 return rest[..<end]
             }
             guard let pid = field().flatMap({ Int32($0) }), let ppid = field().flatMap({ Int32($0) }), let u = field().flatMap({ UInt32($0) }),
-                  let kib = field().flatMap({ Int64($0) }) else { continue }
-            let path = String(rest.drop { $0 == " " })
+                  let kib = field().flatMap({ Int64($0) }), pid > 0, ppid >= 0, (0...Self.maxKiB).contains(kib) else { continue }
+            let path = String(String.UnicodeScalarView(rest.drop { $0 == " " }.unicodeScalars.prefix(4 * Self.maxName)))
             guard !path.isEmpty else { continue }
             let bundle = Self.bundle(path)
             let coalition = bundle.map { b in
@@ -42,7 +47,8 @@ package struct RemoteProcesses: ProcessTable {
                 return UInt64(ids.count)
             }
             if let bundle { bundleOf[pid] = bundle }
-            let name = bundle.map { URL(filePath: $0).deletingPathExtension().lastPathComponent } ?? URL(filePath: path).lastPathComponent
+            let long = bundle.map { URL(filePath: $0).deletingPathExtension().lastPathComponent } ?? URL(filePath: path).lastPathComponent
+            let name = String(String.UnicodeScalarView(long.unicodeScalars.prefix(Self.maxName)))
             entries.append(ProcessEntry(pid: pid, ppid: ppid, uid: u, name: name, coalition: coalition, footprint: kib << 10, resident: kib << 10))
         }
         // A process outside any bundle is in its nearest bundled ancestor's group, as a shell
@@ -86,10 +92,25 @@ package final class RemoteApp: RunningApp, @unchecked Sendable {
     package func forceTerminate() -> Bool { false }
 }
 
-/// Another machine's outside list: its `ps` over `ssh` (15 s), scanned against its document's
-/// jobs; nil when the read or its first line failed.
-package func readOutside(host: String, ssh: URL, runner: Runner, holds: [StatusDocument.Hold], tickets: [StatusDocument.Ticket]) async -> OutsideList? {
+/// Another machine's outside, or why there is none to show.
+package enum RemoteOutside {
+    case list(OutsideList)
+    case failed(String)
+
+    package var list: OutsideList? { if case .list(let l) = self { l } else { nil } }
+    package var failure: String? { if case .failed(let why) = self { why } else { nil } }
+}
+
+/// Another machine's outside: its `ps` over `ssh` (15 s), scanned against its document's jobs,
+/// off the main actor; or, in the app's words, why it could not be read.
+@concurrent package func readOutside(host: String, ssh: URL, runner: Runner, holds: [StatusDocument.Hold],
+                                     tickets: [StatusDocument.Ticket]) async -> sending RemoteOutside {
     let r = await runner.run(ssh, sshOptions + ["--", host, RemoteProcesses.command], environment: nil, timeout: .seconds(15))
-    guard r.exitCode == 0, !r.timedOut, let table = RemoteProcesses(String(decoding: r.stdout, as: UTF8.self)) else { return nil }
-    return OutsideScan(table: table, apps: { table.apps }, uid: table.uid, me: -1).scan(holds: holds, tickets: tickets, dockerVMPresent: false, readsMemory: false)
+    let h = SafeText.display(host)
+    guard r.exitCode == 0, !r.timedOut else { return .failed("ps on \(h) could not be read") }
+    guard let table = RemoteProcesses(String(decoding: r.stdout, as: UTF8.self)) else {
+        return .failed("ps on \(h) did not answer as expected: its first line is not a user id")
+    }
+    let list = OutsideScan(table: table, apps: { table.apps }, uid: table.uid, me: -1).scan(holds: holds, tickets: tickets, dockerVMPresent: false, readsMemory: false)
+    return list.map { .list($0) } ?? .failed("ps on \(h) listed no processes")
 }

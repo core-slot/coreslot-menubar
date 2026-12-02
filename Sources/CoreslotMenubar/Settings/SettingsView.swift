@@ -38,7 +38,7 @@ private struct AppSection: View {
     var body: some View {
         Section("coreslot-menubar") {
             LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development build")
-            LabeledContent("Update") {
+            LabeledContent("Update, if installed with Homebrew") {
                 HStack {
                     Text(Self.update).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                     Button("Copy") {

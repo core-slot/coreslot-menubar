@@ -29,13 +29,16 @@ commands, and the same on another machine. Withdrawing, stopping and quitting al
 The app never writes into coreslot's state directory and opens no network connection of its own:
 it runs the `coreslot` binary it found and, for other machines, `/usr/bin/ssh`. Every number it
 shows is one coreslot reports, or is marked as a forecast, except what outside coreslot is made
-of, which the app reads from this Mac's process table.
+of, which the app reads from this Mac's process table, and from `ps` on another machine.
 
 ## Other machines
 
 Settings, Machines, lists `ssh` host names, none by default. While the popover is open each is read
 at most every 30 s with `ssh -o BatchMode=yes -o ConnectTimeout=5 … <host> 'coreslot status
---json'`, and a click on its line shows that machine with the same actions. Each host needs:
+--json'`, and a click on its line shows that machine with the same actions. While a machine is
+shown, what outside coreslot is made of there is read once a minute with
+`ssh … <host> 'id -u; ps ax -o pid=,ppid=,uid=,rss=,comm='`: what each app has in RAM, as `ps`
+gives no compressed or swapped memory. Each host needs:
 
 - key login without a prompt: `BatchMode` never asks for a password or accepts an unknown host
   key, so log in once with `ssh <host>` in Terminal first;

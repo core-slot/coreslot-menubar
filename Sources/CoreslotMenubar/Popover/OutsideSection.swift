@@ -126,8 +126,10 @@ struct OutsideListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let next { Text(next.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            let remote = host.flatMap { store.hostReader.machines[$0]?.outside }
             if host == nil, store.outsideUnread { Text("The process table could not be read.").foregroundStyle(.secondary) }
-            if let list = host.map({ store.hostReader.machines[$0]?.outside }) ?? store.outside {
+            if let why = remote?.failure { Text(why).foregroundStyle(.secondary) }
+            if let list = host == nil ? store.outside : remote?.list {
                 Text(host.map(OutsideList.remoteNote) ?? OutsideList.footprintNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 let zones = list.zones(outsideMiB: outsideMiB).zones
                 let otherZone = zones.contains(where: \.other) ? Palette.otherIndex : nil
