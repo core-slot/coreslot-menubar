@@ -4,13 +4,15 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.2.1 (2026-12-02)
 
 ### Changed
 
 - The memory bar's compressor zone is dotted, darker than outside's plain rest, and has a legend
   item after outside's: "of it compressed 21.5 GiB, holding 48.6 GiB". A click on it opens the
-  outside block, as outside's item does.
+  outside block, as outside's item does. When the jobs compress heavily and the compressor takes
+  more RAM than the outside part, its zone is cut to that part, and the item, its hover and the
+  outside block's line say so: "compressed 21.5 GiB, holding 48.6 GiB, not all of it outside".
 - The swap line says what swap is: "Swap: 20.1 GiB on disk, compressed memory that did not fit in
   RAM".
 - Each row of the outside block, and the person's other processes, has a two-tone bar: its memory
