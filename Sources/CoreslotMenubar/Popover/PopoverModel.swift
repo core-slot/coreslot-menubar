@@ -294,7 +294,7 @@ extension Store {
 
     private func memory(_ doc: StatusDocument, _ remote: Remote?) -> MemoryModel {
         var m = MemoryModel()
-        m.outsideList = remote == nil
+        m.outsideList = remote == nil || remote?.machine.outside != nil
         guard let mem = doc.mem else {
             m.unread = "Memory could not be read"
             return m
@@ -306,7 +306,7 @@ extension Store {
         }
         let short = bar.shortfallMiB != nil
         let colors = doc.holds.map { color($0.label) }
-        let (outside, docker) = remote == nil ? (self.outside, DockerModel(dockerShown)) : (nil, nil)
+        let (outside, docker) = remote.map { ($0.machine.outside, nil) } ?? (self.outside, DockerModel(dockerShown))
         let segments = { MemoryModel.segments($0, machineMiB: machine, short: short, colors: colors, outside: outside, docker: docker) }
         (m.segments, m.byJob) = (segments(bar.segments), segments(bar.byJob))
         m.jobs = MemoryBar.jobRows(doc.holds).map { .init(index: $0.index, color: colors[$0.index], label: $0.label, text: $0.text, note: $0.note) }

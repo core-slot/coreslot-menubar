@@ -240,6 +240,11 @@ package struct OutsideList {
     package static let footprintNote = "Each app's size includes its compressed and swapped memory, as in Activity Monitor, "
         + "so the sizes can add up to more than outside; macOS does not say per app how much is compressed and how much is in swap."
 
+    /// Said under another machine's first line: its list is `ps`'s, in RAM only.
+    package static func remoteNote(_ host: String) -> String {
+        "Read with ps on \(SafeText.display(host)) every minute: what each app has in RAM. ps does not say what is compressed or in swap."
+    }
+
     static func mib(_ bytes: Int64) -> Int64 { (bytes + (1 << 19)) >> 20 }
 
     /// "System and other users": outside less every row's memory in RAM, the person's other

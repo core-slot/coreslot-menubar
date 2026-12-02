@@ -464,6 +464,7 @@ enum Present {
                 let host = args.dropLast().last ?? ""
                 if host == "test-host" { return RunResult(exitCode: 255, stderr: Data("ssh: connect to host test-host port 22: Connection refused\n".utf8)) }
                 if host == "lab-host" { return RunResult(exitCode: 255, stderr: Data("lab-host: Permission denied (publickey,password).\n".utf8)) }
+                if args.last == RemoteProcesses.command { return RunResult(exitCode: 0, stdout: Data(remotePS.utf8)) }
                 return args.last?.hasSuffix(" status --json") == true ? status : RunResult(exitCode: 0)
             default: return RunResult(exitCode: 64)
             }
@@ -684,6 +685,30 @@ private final class FixtureApp: RunningApp, Sendable {
         return false
     }
 }
+
+/// What `ps` answers on build-host: made-up apps, their helpers, the busy fixture's jobs under a
+/// shell, the person's command-line tools and the system's. No real process is read.
+private let remotePS = """
+501
+    1     0     0  12000 /sbin/launchd
+  300     1     0 180000 /usr/libexec/kernel_service
+  310     1   501  60000 /System/Library/CoreServices/WindowManager.app/Contents/MacOS/WindowManager
+ 1000     1   501 900000 /Applications/Example Browser.app/Contents/MacOS/Example Browser
+ 1001  1000   501 1400000 /Applications/Example Browser.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper
+ 1002  1000   501 700000 /Applications/Example Browser.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper
+ 1100     1   501 1100000 /Applications/Code Studio.app/Contents/MacOS/Code Studio
+ 1101  1100   501 500000 /Applications/Code Studio.app/Contents/Frameworks/Code Studio Helper.app/Contents/MacOS/Code Studio Helper
+ 1200     1   501 650000 /Applications/Team Chat.app/Contents/MacOS/Team Chat
+ 1300     1   501 300000 /System/Applications/Notes.app/Contents/MacOS/Notes
+ 1400     1   501 220000 /System/Applications/Calendar.app/Contents/MacOS/Calendar
+ 1500     1   501 150000 /Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
+ 1501  1500   501  20000 /bin/zsh
+41001  1501   501 3200000 /opt/homebrew/bin/coreslot
+41002  1501   501 1200000 /opt/homebrew/bin/coreslot
+41003  1501   501 5000000 /opt/homebrew/bin/coreslot
+ 1600     1   501 400000 /opt/homebrew/bin/node
+ 1601     1   501 250000 /usr/bin/python3
+"""
 
 /// A made-up process table: the busy fixture's jobs under the shell window's coalition, Docker
 /// Desktop with its VM, and the person's other processes, all in RAM. `compressed`: the

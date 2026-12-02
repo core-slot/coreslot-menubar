@@ -89,6 +89,11 @@ struct PopoverView: View {
             Divider()
             ListsSection(store: store, live: live)
             if let here { local(here) }
+            if let host, !live.memory.segments.isEmpty, store.hostReader.machines[host]?.outside != nil {
+                Divider()
+                OutsideSection(model: live.memory, store: store, disclosures: $disclosures, highlighted: lit == .outside, host: host)
+                    .id(Disclosures.Block.outside)
+            }
         }
         // Whatever this Mac's reading is, so the other machines stay within reach.
         if host == nil { MachinesSection(store: store) }

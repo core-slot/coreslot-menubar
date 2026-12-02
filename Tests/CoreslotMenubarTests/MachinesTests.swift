@@ -153,6 +153,28 @@ private let remote = #"PATH="$PATH:/opt/homebrew/bin:$HOME/.local/bin"; coreslot
         #expect(rig.sshCalls.count == 2)
     }
 
+    // Only the machine shown gets `ps`, at once and then every 60 s, not with every 30 s read.
+    // Mutation: read the outside of every host each loop; one before any is shown, red.
+    // Mutation: read it with every status read (30 s); a second ps at 31 s, red.
+    @Test func theShownMachinesOutsideIsReadEveryMinute() async throws {
+        let rig = try Rig()
+        let store = rig.store()
+        let ps = { rig.sshCalls.filter { $0.last == RemoteProcesses.command }.count }
+        store.setVisible(.popover, true)
+        await waitFor("the first read") { store.hostReader.machines["test-host"]?.state.document != nil }
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(ps() == 0)
+        store.shownHost = "test-host"
+        await waitFor("its outside") { store.hostReader.machines["test-host"]?.outside != nil }
+        #expect(store.hostReader.machines["test-host"]?.outside?.rows.map(\.name) == ["Probe"] && ps() == 1)
+        rig.advance(31)
+        await waitFor("the status read 30 s later") { rig.sshCalls.count == 3 }
+        #expect(ps() == 1)
+        rig.advance(30)
+        await waitFor("the outside read 60 s later") { ps() == 2 }
+        store.setVisible(.popover, false)
+    }
+
     // A descendant that keeps stdout and stderr open, as a connection master does, must not hold
     // the result until the deadline. Mutation: read to EOF after the exit (`let done = false` in
     // `Runner.drain`); the result waits for the deadline, red. A plain read first, untimed:

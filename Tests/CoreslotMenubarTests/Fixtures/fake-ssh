@@ -18,6 +18,11 @@ auth) echo "$host: Permission denied (publickey,password)." >&2; exit 255 ;;
 sleep) exec sleep 30 ;;
 slow) sleep 1 ;;
 esac
+# The outside read's fixed command answers a made-up table: no real ps runs.
+if [ "$remote" = "id -u; ps ax -o pid=,ppid=,uid=,rss=,comm=" ]; then
+    printf '501\n 1000     1   501   2048 /Applications/Probe.app/Contents/MacOS/Probe\n'
+    exit 0
+fi
 # Never a coreslot outside this rig: the PATH line the remote string carries, the part before its
 # first "; coreslot ", must find the fake. A string without one stops here too.
 found= prefix=${remote%%; coreslot *}

@@ -81,13 +81,14 @@ extension Store {
 }
 
 /// Outside coreslot, a block of its own above Docker's: one line, the bar's outside part; open,
-/// what it is made of. This Mac only.
+/// what it is made of. This Mac's, or with `host` another machine's, read with `ps` there.
 struct OutsideSection: View {
     let model: MemoryModel
     let store: Store
     @Binding var disclosures: Disclosures
     /// Lit for a moment when the main bar's outside part opens it.
     var highlighted = false
+    var host: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -97,7 +98,7 @@ struct OutsideSection: View {
                 Text(OutsideList.figure(outsideMiB: model.outsideMiB, shortMiB: model.next?.shortMiB)).font(.callout.weight(.semibold)).monospacedDigit()
             }
             if disclosures.outside.isOpen {
-                OutsideListView(store: store, outsideMiB: model.outsideMiB, next: model.next, dismiss: { dismiss() }).transition(.disclosure)
+                OutsideListView(store: store, host: host, outsideMiB: model.outsideMiB, next: model.next, dismiss: { dismiss() }).transition(.disclosure)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -112,6 +113,8 @@ struct OutsideSection: View {
 /// behind a confirmation; then Other, which opens to what is past them; the compressor.
 struct OutsideListView: View {
     let store: Store
+    /// Another machine's list: no Quit, and its own note.
+    let host: String?
     let outsideMiB: Int64
     let next: (text: String, shortMiB: Int64)?
     /// Closes the popover before an alert.
@@ -123,15 +126,15 @@ struct OutsideListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let next { Text(next.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-            if store.outsideUnread { Text("The process table could not be read.").foregroundStyle(.secondary) }
-            if let list = store.outside {
-                Text(OutsideList.footprintNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if host == nil, store.outsideUnread { Text("The process table could not be read.").foregroundStyle(.secondary) }
+            if let list = host.map({ store.hostReader.machines[$0]?.outside }) ?? store.outside {
+                Text(host.map(OutsideList.remoteNote) ?? OutsideList.footprintNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 let zones = list.zones(outsideMiB: outsideMiB).zones
                 let otherZone = zones.contains(where: \.other) ? Palette.otherIndex : nil
                 let zone = { (pid: Int32?) in zones.firstIndex { $0.pid == pid && !$0.compressed && !$0.other } }
                 let tone = { (ram: Int64, compressed: Int64) in list.twoTone(ramMiB: ram, compressedMiB: compressed, outsideMiB: outsideMiB) }
                 let row = { (row: OutsideList.Row, zone: Int?) in
-                    OutsideRowView(row: row, zone: zone, bar: next.map { list.bar(row, shortMiB: $0.shortMiB) },
+                    OutsideRowView(row: row, zone: zone, bar: next.map { list.bar(row, shortMiB: $0.shortMiB) }, quitsHere: host == nil,
                                    tone: tone(row.ramMiB, row.compressedMiB), offer: store.quitting.offer(row.app, now: store.now),
                                    quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
                 }
@@ -232,6 +235,8 @@ private struct OutsideRowView: View {
     let row: OutsideList.Row
     let zone: Int?
     let bar: OutsideList.ShortBar?
+    /// This Mac's row: Quit is offered.
+    let quitsHere: Bool
     let tone: OutsideList.TwoTone
     let offer: Quitting.Offer
     let quit: () -> Void
@@ -260,7 +265,7 @@ private struct OutsideRowView: View {
             Spacer(minLength: 6)
             if row.runsJobs {
                 Text("runs coreslot jobs").foregroundStyle(.secondary)
-            } else if row.quits {
+            } else if row.quits && quitsHere {
                 switch offer {
                 case .quitting: Text("Quitting…").foregroundStyle(.secondary)
                 case .forceQuit: Button("Force Quit…", action: forceQuit).controlSize(.mini)
