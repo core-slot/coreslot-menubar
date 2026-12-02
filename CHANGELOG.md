@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.2.3 (2026-12-02)
+
+### Changed
+
+- Apple's system colours only, split in two. The jobs have blue, purple, pink and yellow, solid,
+  and nothing else uses them. Everything else on the bar is hatched with one hatching, strokes
+  rising left to right: outside coreslot's five largest apps in cyan, mint, green, orange and
+  brown, Other in grey, Docker's parts in the same colours, compressed memory in a darker grey
+  (lighter in the dark), and what coreslot and the jobs reserve beyond use as before. Compressed
+  memory's falling strokes are gone. Free memory and the reserve stay plain.
+- A new job takes the next colour in turn that no running or waiting job shows, so up to four
+  jobs at once never share one.
+- A closed block's parts on the bar are no longer faded: they are hatched as when it is open.
+
 ## v0.2.2 (2026-12-02)
 
 ### Fixed

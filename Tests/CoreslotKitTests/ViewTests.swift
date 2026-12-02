@@ -409,4 +409,23 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         c.see(["c"], at: t0.addingTimeInterval(day))
         #expect(c["a"] == nil && c["b"] == 1 && c["c"] == 2 && c.labels == ["b", "c"])
     }
+
+    // Mutation: take the next colour in turn whatever is shown (drop the skip); "g" takes "c"'s, red.
+    // Mutation: do not count a new live label as shown (drop the insert); "y" takes "x"'s colour, red.
+    @Test func aNewLabelTakesTheNextColourNoLiveLabelShows() {
+        var c = LabelColors()
+        let t = Date(timeIntervalSince1970: 0)
+        c.see(["a", "b", "c"], live: ["a", "b", "c"], palette: 4, at: t)
+        c.see(["c", "d"], live: ["c", "d"], palette: 4, at: t)
+        #expect(c["a"] == 0 && c["b"] == 1 && c["c"] == 2 && c["d"] == 3)
+        // a and b are done: e and f take their colours, in turn.
+        c.see(["c", "d", "e", "f"], live: ["c", "d", "e", "f"], palette: 4, at: t)
+        #expect(c["e"] == 4 && c["f"] == 5)
+        // d is done; next in turn is 6, c's colour, so g takes 7, d's.
+        c.see(["c", "e", "f", "g"], live: ["c", "e", "f", "g"], palette: 4, at: t)
+        #expect(c["g"] == 7)
+        // e is done: x takes its colour; then every colour is shown, so y takes the next in turn.
+        c.see(["c", "f", "g", "x", "y"], live: ["c", "f", "g", "x", "y"], palette: 4, at: t)
+        #expect(c["x"] == 8 && c["y"] == 9)
+    }
 }

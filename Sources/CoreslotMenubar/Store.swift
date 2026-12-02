@@ -355,7 +355,8 @@ final class Store {
         record = snapshot
         transitions.read(errors: snapshot.errors).forEach(Log.telemetry.say)
         let labels = (doc?.holds.map(\.label) ?? []) + (doc?.tickets.map(\.label) ?? []) + snapshot.runs.attempts.values.map(\.label)
-        labelColors.see(labels, at: at)
+        let live = Set((doc?.holds.map(\.label) ?? []) + (doc?.tickets.map(\.label) ?? []))
+        labelColors.see(labels, live: live, palette: Palette.jobColors.count, at: at)
         recordState = feed.record ?? RecordState(now: at, lastSample: lastSample, holdLiveSince: holdLiveSince)
         #if DEBUG
         let summary = doc.map { "holds \($0.holds.count) tickets \($0.tickets.count) attempts \(snapshot.runs.attempts.count)" } ?? "no document"

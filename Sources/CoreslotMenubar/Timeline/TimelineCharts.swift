@@ -59,7 +59,7 @@ struct TimelineMemory: View {
                 .frame(height: 170)
                 .padding(.trailing, TimelineView.trailing)
                 FlowLayout(spacing: 14) {
-                    Swatch(color: Palette.fill(.outside), text: "outside coreslot")
+                    Swatch(color: Palette.outside, text: "outside coreslot")
                     ForEach(chart.layers, id: \.label) { Swatch(color: Palette.label($0.color), text: SafeText.display($0.label)) }
                     DashSwatch(text: "reserved by coreslot")
                 }
@@ -143,7 +143,7 @@ private struct MemoryChart: View {
     private func areas(_ p: TimelineModel.Point, segment si: Int) -> some ChartContent {
         let x = PlottableValue.value("time", d(p.timeNS))
         AreaMark(x: x, yStart: .value("MiB", 0.0), yEnd: .value("MiB", Double(p.outsideMiB)), series: .value("series", "outside \(si)"))
-            .foregroundStyle(Palette.fill(.outside))
+            .foregroundStyle(Palette.outside)
         ForEach(Array(chart.layers.enumerated()), id: \.offset) { li, layer in
             let low = Double(p.outsideMiB + p.footprintMiB.prefix(li).reduce(0, +))
             AreaMark(x: x, yStart: .value("MiB", low), yEnd: .value("MiB", low + Double(p.footprintMiB[li])), series: .value("series", "\(li) \(si)"))

@@ -15,8 +15,9 @@ menu bar and shows:
 - other machines, read over `ssh`;
 - the last minutes to hours as a timeline.
 
-The memory bar counts RAM. Outside coreslot it shows the five largest apps, then Other, then the
-RAM macOS's compressor occupies, hatched;
+The memory bar counts RAM. Each job has a colour of its own, solid; the rest is hatched in colours
+no job uses. Outside coreslot it shows the five largest apps, then Other, then the RAM macOS's
+compressor occupies;
 open, the outside block gives each app a bar of its memory in RAM and its compressed memory, the
 figure Activity Monitor's Compressed Memory column shows. That figure includes what of it is in
 swap, as macOS does not say per app what is in RAM and what is on disk; swap itself is a line

@@ -177,6 +177,8 @@ enum Present {
                 if h["target_mib"] != nil { h["target_mib"] = 2304 }
             }
         }, outside: true, compressed: true),
+        // Three jobs, the outside and Docker blocks open: every colour of the bar.
+        { var v = outside("palette", open: true); v.dockerOpen = true; return v }(),
         // 1.3 GiB short: the reserved part cut to free memory beside the reserve, in the warning tint.
         .init(name: "bar-shortfall", fixture: "v2-busy", change: {
             edit(&$0, "mem") { $0.merge(["headroom_mib": 10000, "room_mib": -1310, "free_mib": 0, "reserved_mib": 12492]) { $1 } }

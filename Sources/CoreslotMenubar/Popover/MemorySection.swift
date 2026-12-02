@@ -45,9 +45,7 @@ struct MemorySection: View {
             if let free = model.free { Text(free).font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true) }
             if !model.segments.isEmpty {
                 let segments = byJob ? model.byJob : model.segments
-                // A block opened or closed sharpens or mutes its zones in a short fade, at once under Reduce Motion.
-                MemoryBarView(segments: segments, hovered: byJob ? hovered : nil, sharp: disclosures.sharpens, pressed: pressed)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: disclosures)
+                MemoryBarView(segments: segments, hovered: byJob ? hovered : nil, pressed: pressed)
                     .frame(height: 10)
                     .overlay {
                         GeometryReader { g in
@@ -183,12 +181,10 @@ private struct JobList: View {
     }
 }
 
-/// The whole machine left to right; what coreslot reserves beyond use and compressed memory are hatched, each its own way.
+/// The whole machine left to right; the jobs, coreslot's use, free memory and the reserve plain, the rest hatched.
 struct MemoryBarView: View {
     let segments: [MemoryModel.Segment]
     let hovered: Int?
-    /// Whether a zone of this kind is drawn sharp: its block is open.
-    var sharp: (MemoryModel.Kind) -> Bool = { _ in false }
     /// The kind whose legend item is held down: its parts are lit and outlined.
     var pressed: MemoryModel.Kind?
 
@@ -199,11 +195,7 @@ struct MemoryBarView: View {
             for s in segments {
                 let rect = CGRect(x: x, y: 0, width: size.width * s.fraction, height: size.height)
                 x += rect.width
-                if case .zone(let docker, let i) = s.kind {
-                    Palette.zone(&context, rect, docker: docker, index: i, sharp: sharp(s.kind))
-                } else {
-                    Palette.draw(&context, rect, s.kind)
-                }
+                Palette.draw(&context, rect, s.kind)
                 if let hovered, s.hold == hovered, rect.width > 0 { outlined.append(rect) }
                 if let pressed, s.kind == pressed, rect.width > 0 {
                     context.fill(Path(rect), with: Color.accentColor.opacity(0.55))
