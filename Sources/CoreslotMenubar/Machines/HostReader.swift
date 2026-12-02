@@ -13,6 +13,10 @@ struct Machine {
     var note: (text: String, until: Date)?
     /// Reads still owed after an action: at once, then 5 s later.
     var rereads = 0
+    /// Its outside, from `ps` there, read every 60 s while its detail is shown, or why the last read
+    /// gave none: never an old list over a failed read. Dropped when its detail closes.
+    var outside: RemoteOutside?
+    var outsideAt: Date?
 }
 
 /// Reads each host of Settings over `ssh` while the popover is open, at most every 30 s and one
@@ -26,6 +30,11 @@ final class HostReader {
     @ObservationIgnored private let feed: Feed
     @ObservationIgnored private var reads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var outsideReads: [String: Task<Void, Never>] = [:]
+    /// The machine whose detail is shown: only its outside is read, and another's is dropped.
+    @ObservationIgnored var shown: String? {
+        didSet { if let old = oldValue, old != shown { dropOutside(old) } }
+    }
     /// Counts the open popover's seconds: `blocked` reads it, so a reading that turns 60 s old
     /// disables the actions it shows without waiting for another change.
     private var tick = 0
@@ -45,9 +54,11 @@ final class HostReader {
     /// Reads while `open`, each host when due; none once closed.
     func setOpen(_ open: Bool) {
         loop?.cancel()
+        if !open { machines.keys.forEach(dropOutside) }
         loop = !open ? nil : Task { [weak self] in
             while !Task.isCancelled, let self {
                 for h in hosts where machines[h].map({ $0.due.map { now >= $0 } ?? true }) == true { read(h) }
+                if let h = shown, let m = machines[h], m.outsideAt.map({ now.timeIntervalSince($0) >= 60 }) ?? true { readOutside(h) }
                 tick &+= 1
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -69,6 +80,29 @@ final class HostReader {
             if m.rereads > 0 { m.due = now.addingTimeInterval(5) }
             machines[host] = m
         }
+    }
+
+    /// Reads `host`'s outside with `ps` there, once it has a document whose jobs it leaves out,
+    /// unless a read is in flight. One more `ssh` a minute, for the one machine shown.
+    func readOutside(_ host: String) {
+        guard outsideReads[host] == nil, let doc = machines[host]?.state.document else { return }
+        machines[host]?.outsideAt = now
+        let (runner, ssh) = (feed.runner, feed.ssh)
+        outsideReads[host] = Task {
+            let read = await CoreslotKit.readOutside(host: host, ssh: ssh, runner: runner, holds: doc.holds, tickets: doc.tickets)
+            // Dropped meanwhile (closed, another shown): its task was cancelled, and it lands nowhere,
+            // even when a newer read of the same host is in flight.
+            guard !Task.isCancelled else { return }
+            outsideReads[host] = nil
+            machines[host]?.outside = read
+        }
+    }
+
+    /// Forgets `host`'s outside and any read of it in flight, so the next showing reads afresh.
+    private func dropOutside(_ host: String) {
+        outsideReads.removeValue(forKey: host)?.cancel()
+        machines[host]?.outside = nil
+        machines[host]?.outsideAt = nil
     }
 
     /// Runs `action` on `host`, the host captured at the click, only while no other action runs

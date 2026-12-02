@@ -8,6 +8,11 @@ extension EnvironmentValues {
     @Entry var opensByJob = false
     /// Opens the outside block, as a click on its line would.
     @Entry var opensOutside = false
+    /// The outside block's Other open, for `--present`.
+    @Entry var opensOther = false
+    /// For `--present`: the bar part the pointer is on, by its place, and the legend item held down.
+    @Entry var pointsAtBar: Int?
+    @Entry var pressesLegend: MemoryModel.Kind?
     /// Opens the Docker block, as a click on its line would.
     @Entry var opensDocker = false
 }
@@ -84,6 +89,11 @@ struct PopoverView: View {
             Divider()
             ListsSection(store: store, live: live)
             if let here { local(here) }
+            if let host, !live.memory.segments.isEmpty, store.hostReader.machines[host]?.outside != nil {
+                Divider()
+                OutsideSection(model: live.memory, store: store, disclosures: $disclosures, highlighted: lit == .outside, host: host)
+                    .id(Disclosures.Block.outside)
+            }
         }
         // Whatever this Mac's reading is, so the other machines stay within reach.
         if host == nil { MachinesSection(store: store) }

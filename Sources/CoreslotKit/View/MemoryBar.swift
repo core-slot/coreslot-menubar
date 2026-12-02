@@ -8,6 +8,8 @@ package struct Zone: Sendable, Equatable {
     package var pid: Int32?
     /// The outside part's compressor, drawn in a tone of its own.
     package var compressed = false
+    /// The outside part's Other: what is not among the five largest, in a hue of its own.
+    package var other = false
     /// What the pointer reads on it; by default "name: about size".
     package var hover: String?
 

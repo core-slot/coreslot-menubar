@@ -6,8 +6,26 @@ All notable changes to this project are recorded here. The format follows
 
 ## v0.2.1 (2026-12-02)
 
+### Added
+
+- Another machine's detail has its own outside block: its apps, Other and your other processes,
+  read with `ps` over `ssh` once a minute while that machine is shown; when `ps` cannot be read there, the
+  block says so instead of showing an old list. `ps` gives what is in RAM
+  only, so there is no compressed memory or compressor zone there, and nothing quits from here.
+- Settings show this app's version, and the Homebrew command that updates it, if it was installed
+  with Homebrew, with a Copy button.
+
 ### Changed
 
+- The bar's outside part ends its five largest with Other, in a plum hue of its own: the apps past
+  the five, your other processes when they are not among them, and system and other users. In the
+  outside block, Other is one row with its size and bar; open, it lists its apps, with Quit, your
+  other processes and system and other users. When the compressor could not be read, that last
+  part holds the compressor's RAM too and is named "System, other users and the compressor".
+- A bar part's name and size show under the bar as soon as the pointer is on it, and stay until it
+  leaves; every part has one, the free and reserve parts their legend item's words.
+- Free for new commands is light green and the reserve a darker grey, no longer two near-identical
+  greys. Holding the mouse down on either legend item lights its part of the bar.
 - The memory bar's compressor zone is dotted, darker than outside's plain rest, and has a legend
   item after outside's: "of it compressed 21.5 GiB, holding 48.6 GiB". A click on it opens the
   outside block, as outside's item does. When the jobs compress heavily and the compressor takes

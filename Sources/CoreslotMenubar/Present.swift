@@ -37,6 +37,11 @@ enum Present {
         var byJob = false
         /// The outside block open.
         var outside = false
+        /// The outside block's Other open.
+        var otherOpen = false
+        /// The pointer on the bar part at this place; the legend item of this kind held down.
+        var pointsAt: Int?
+        var presses: MemoryModel.Kind?
         /// The Docker block open.
         var dockerOpen = false
         /// Machines in Settings: over `ssh`, test-host is unreachable, lab-host asks for a key,
@@ -155,6 +160,11 @@ enum Present {
         .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
         outside("outside", open: false),
         outside("outside-open", open: true),
+        // Other open: the apps past the five largest, with Quit, and system and other users.
+        outside("outside-other", open: true, otherOpen: true),
+        // The pointer on the bar's second part, its text under the bar; the reserve's item held down.
+        { var v = outside("bar-hover", open: false); v.pointsAt = 1; return v }(),
+        .init(name: "bar-pressed", fixture: "v2-busy", presses: .reserve),
         // Lint short while the five come to more than the outside part: they are scaled to fit.
         outside("outside-short", open: false, headroomMiB: 20000),
         // A 48 GiB Mac, the holds at three quarters, outside 27.4 GiB; two browsers mostly
@@ -256,7 +266,9 @@ enum Present {
                 variant.seed?(store)
                 let screen = variant.screenHeight.map { FixtureScreen(frame: CGRect(x: 0, y: 0, width: 1470, height: $0 + 37), visibleFrame: CGRect(x: 0, y: 0, width: 1470, height: $0)) }
                 show(PopoverView(store: store, openTimeline: {}, screen: screen).environment(\.revealsRowActions, true).environment(\.opensByJob, variant.byJob)
-                    .environment(\.opensOutside, variant.outside).environment(\.opensDocker, variant.dockerOpen),
+                    .environment(\.opensOutside, variant.outside).environment(\.opensDocker, variant.dockerOpen)
+                    .environment(\.opensOther, variant.otherOpen).environment(\.pointsAtBar, variant.pointsAt)
+                    .environment(\.pressesLegend, variant.presses),
                      kind: "popover", name: name, at: i)
             }
             try? await Task.sleep(for: .milliseconds(500))
@@ -452,6 +464,7 @@ enum Present {
                 let host = args.dropLast().last ?? ""
                 if host == "test-host" { return RunResult(exitCode: 255, stderr: Data("ssh: connect to host test-host port 22: Connection refused\n".utf8)) }
                 if host == "lab-host" { return RunResult(exitCode: 255, stderr: Data("lab-host: Permission denied (publickey,password).\n".utf8)) }
+                if args.last == RemoteProcesses.command { return RunResult(exitCode: 0, stdout: Data(remotePS.utf8)) }
                 return args.last?.hasSuffix(" status --json") == true ? status : RunResult(exitCode: 0)
             default: return RunResult(exitCode: 64)
             }
@@ -590,7 +603,7 @@ enum Present {
     /// The outside block, closed or open, over a made-up process table, against lint's 3.2 GiB
     /// short, with `headroomMiB`; one app asked to quit 3 s ago and one 12 s ago, so "Quitting…" and
     /// "Force Quit…" show.
-    private static func outside(_ name: String, open: Bool, headroomMiB: Int? = nil) -> Variant {
+    private static func outside(_ name: String, open: Bool, otherOpen: Bool = false, headroomMiB: Int? = nil) -> Variant {
         .init(name: name, fixture: "v2-busy", change: { raw in
             edit(&raw, "tickets") { if $0["label"] as? String == "lint@web-app" { $0["need_mib"] = 8000 } }
             if let headroomMiB { edit(&raw, "mem") { $0["headroom_mib"] = headroomMiB } }
@@ -599,7 +612,7 @@ enum Present {
                 guard let row = s.outside?.rows.first(where: { $0.name == name }) else { continue }
                 _ = s.quitting.quit(row.app, alert: OutsideList.quitAlert(row, holds: [], containers: 0, vmMiB: nil), now: s.now.addingTimeInterval(-ago)) { _ in true }
             }
-        }, outside: open)
+        }, outside: open, otherOpen: otherOpen)
     }
 
     /// Edits the object at `key`, or each object of the array at `key`.
@@ -672,6 +685,30 @@ private final class FixtureApp: RunningApp, Sendable {
         return false
     }
 }
+
+/// What `ps` answers on build-host: made-up apps, their helpers, the busy fixture's jobs under a
+/// shell, the person's command-line tools and the system's. No real process is read.
+private let remotePS = """
+501
+    1     0     0  12000 /sbin/launchd
+  300     1     0 180000 /usr/libexec/kernel_service
+  310     1   501  60000 /System/Library/CoreServices/WindowManager.app/Contents/MacOS/WindowManager
+ 1000     1   501 900000 /Applications/Example Browser.app/Contents/MacOS/Example Browser
+ 1001  1000   501 1400000 /Applications/Example Browser.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper
+ 1002  1000   501 700000 /Applications/Example Browser.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper
+ 1100     1   501 1100000 /Applications/Code Studio.app/Contents/MacOS/Code Studio
+ 1101  1100   501 500000 /Applications/Code Studio.app/Contents/Frameworks/Code Studio Helper.app/Contents/MacOS/Code Studio Helper
+ 1200     1   501 650000 /Applications/Team Chat.app/Contents/MacOS/Team Chat
+ 1300     1   501 300000 /System/Applications/Notes.app/Contents/MacOS/Notes
+ 1400     1   501 220000 /System/Applications/Calendar.app/Contents/MacOS/Calendar
+ 1500     1   501 150000 /Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
+ 1501  1500   501  20000 /bin/zsh
+41001  1501   501 3200000 /opt/homebrew/bin/coreslot
+41002  1501   501 1200000 /opt/homebrew/bin/coreslot
+41003  1501   501 5000000 /opt/homebrew/bin/coreslot
+ 1600     1   501 400000 /opt/homebrew/bin/node
+ 1601     1   501 250000 /usr/bin/python3
+"""
 
 /// A made-up process table: the busy fixture's jobs under the shell window's coalition, Docker
 /// Desktop with its VM, and the person's other processes, all in RAM. `compressed`: the

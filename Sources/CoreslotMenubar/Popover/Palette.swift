@@ -12,12 +12,17 @@ enum Palette {
     /// The compressor's RAM: a grey of outside's family under dots (`dots`), a system tone and no
     /// app's hue, apart from the free tone and from hatching.
     static let compressed = Hue(0xC0C0C6, 0x5B5B61).color
+    /// Free for new commands: a light green, apart from the reserve's grey and the empty track.
+    static let free = Hue(0xC4E3C9, 0x34543B).color
     /// Each zone's own hue, light and dark: outside's dusty sand, sage, mauve, olive and clay;
     /// Docker's steel, cyan-grey, indigo-grey, teal-blue and periwinkle. Muted (chroma 13 to 22,
     /// the jobs' colours 25 and more), far from the warning orange and the reserve's indigo, and
     /// in lightness turn by turn, so neighbours differ by 12 or more in ΔE2000 and any two of a
     /// family by 9 or more, the two families by 10 or more.
-    static let outsideHues = [Hue(0xCEBCA1, 0x897A64), Hue(0x8DA793, 0x516656), Hue(0xCCB1C4, 0x8A7383), Hue(0xA09F84, 0x60604A), Hue(0xD1AAA3, 0x8A6B65)]
+    /// The sixth, plum, is Other's (`otherIndex`): 11.6 or more from the five, 13 or more from Docker's, 12 or more from the greys.
+    static let outsideHues = [Hue(0xCEBCA1, 0x897A64), Hue(0x8DA793, 0x516656), Hue(0xCCB1C4, 0x8A7383), Hue(0xA09F84, 0x60604A), Hue(0xD1AAA3, 0x8A6B65),
+                              Hue(0xA88AA6, 0x6B5469)]
+    static let otherIndex = 5
     static let dockerHues = [Hue(0x5990A9, 0x6797AE), Hue(0x88B0B3, 0x92B7BA), Hue(0x5C627E, 0x636986), Hue(0x4C7C83, 0x56838A), Hue(0xA0ABC8, 0xAEB9D4)]
     private static let hueColors = (outside: outsideHues.map(\.color), docker: dockerHues.map(\.color))
 
@@ -56,8 +61,8 @@ enum Palette {
         case .compressed: compressed
         case .used: coreslot
         case .reserved(let short): short ? .orange : coreslot
-        case .room: Color.primary.opacity(0.07)
-        case .reserve: Color.gray.opacity(0.25)
+        case .room: free
+        case .reserve: Color.gray.opacity(0.4)
         }
     }
 

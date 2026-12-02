@@ -125,13 +125,13 @@ package struct OutsideScan {
             let key = group(p)
             if dockerVMPresent, key == .docker, Self.dockerVMs.contains(p.name) { continue }
             if let key {
-                bytes[key, default: 0] += p.footprint
-                ram[key, default: 0] += p.resident
-                compressed[key, default: 0] += p.compressed
+                bytes[key, default: 0] = Self.plus(bytes[key, default: 0], p.footprint)
+                ram[key, default: 0] = Self.plus(ram[key, default: 0], p.resident)
+                compressed[key, default: 0] = Self.plus(compressed[key, default: 0], p.compressed)
             } else if p.uid == uid {
-                yours[p.name, default: 0] += p.footprint
-                yoursRAM += p.resident
-                yoursCompressed += p.compressed
+                yours[p.name, default: 0] = Self.plus(yours[p.name, default: 0], p.footprint)
+                yoursRAM = Self.plus(yoursRAM, p.resident)
+                yoursCompressed = Self.plus(yoursCompressed, p.compressed)
             }
         }
         let rows = members.map { key, group in
@@ -149,9 +149,15 @@ package struct OutsideScan {
         let top = yours.map { OutsideList.Named(name: SafeText.display($0), mib: OutsideList.mib($1)) }
         return OutsideList(
             rows: rows.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) },
-            yours: .init(name: "Your other processes", mib: OutsideList.mib(yours.values.reduce(0, +)), ramMiB: OutsideList.mib(yoursRAM),
+            yours: .init(name: "Your other processes", mib: OutsideList.mib(yours.values.reduce(0, Self.plus)), ramMiB: OutsideList.mib(yoursRAM),
                          compressedMiB: OutsideList.mib(yoursCompressed)),
             yoursTop: Array(top.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5)), system: readsMemory ? table.memory() : SystemMemory())
+    }
+
+    /// Bytes summed over a table, which may be another host's: saturating, never trapping.
+    static func plus(_ a: Int64, _ b: Int64) -> Int64 {
+        let (sum, over) = a.addingReportingOverflow(b)
+        return over ? (b < 0 ? .min : .max) : sum
     }
 
     static func name(_ app: any RunningApp) -> String {
@@ -203,6 +209,27 @@ package struct OutsideList {
         package let ram: Double, compressed: Double
     }
 
+    /// Everything in outside past the five largest: the apps past them, the person's other
+    /// processes when they are not among them, and the system's part. `mib` is the size column's
+    /// figure, the apps' footprints and the system's RAM.
+    package struct Other {
+        package let rows: [Row]
+        package let yours: Bool
+        /// The system's part: system and other users, with the compressor's RAM in it while the
+        /// compressor could not be read (`systemName` says which).
+        package let systemMiB: Int64
+        package let systemName: String
+        package let mib: Int64, ramMiB: Int64, compressedMiB: Int64
+
+        package var detail: String { OutsideList.detail(ramMiB: ramMiB, compressedMiB: compressedMiB) }
+
+        /// "3 more apps, your other processes and system and other users".
+        package var parts: String {
+            OutsideList.joined((rows.isEmpty ? [] : ["\(rows.count) more app" + (rows.count == 1 ? "" : "s")])
+                + (yours ? ["your other processes"] : []) + (systemMiB > 0 ? [systemName.lowercased()] : []))
+        }
+    }
+
     package struct ShortBar: Sendable, Equatable {
         /// 0 to 1 of the shortfall.
         package let fill: Double
@@ -221,7 +248,15 @@ package struct OutsideList {
     package static let footprintNote = "Each app's size includes its compressed and swapped memory, as in Activity Monitor, "
         + "so the sizes can add up to more than outside; macOS does not say per app how much is compressed and how much is in swap."
 
-    static func mib(_ bytes: Int64) -> Int64 { (bytes + (1 << 19)) >> 20 }
+    /// Said under another machine's first line: its list is `ps`'s, in RAM only.
+    package static func remoteNote(_ host: String) -> String {
+        "Read with ps on \(SafeText.display(host)) every minute: what each app has in RAM. ps does not say what is compressed or in swap."
+    }
+
+    /// Bytes to MiB, rounded, within `Clamp.amount` as the document's sizes are. Every figure the
+    /// list holds comes through here, so a sum of fewer than 2^22 of them stays below 2^62: no sum
+    /// or difference of the list's can overflow, whatever a table said. Scaling is in `Double`.
+    static func mib(_ bytes: Int64) -> Int64 { min(max(0, (bytes >> 20) + (bytes >> 19 & 1)), Clamp.amount.upperBound) }
 
     /// "System and other users": outside less every row's memory in RAM, the person's other
     /// processes' and the RAM the compressor occupies, never below 0, counted as the bar's zones
@@ -231,20 +266,48 @@ package struct OutsideList {
         system.compressor.map { max(0, outsideMiB - rows.reduce(0) { $0 + $1.ramMiB } - yours.ramMiB - max(0, $0.occupiedMiB)) }
     }
 
+    /// The five largest by memory in RAM, the person's other processes among the candidates (`pid` nil).
+    private var five: [Zone] {
+        Zone.largest(rows.map { Zone(name: $0.name, mib: $0.ramMiB, pid: $0.app.processIdentifier) } + [Zone(name: yours.name, mib: yours.ramMiB, pid: nil)])
+    }
+
+    /// Whether the row of this app, or the person's other processes (nil), is among the five largest.
+    package func inFive(_ pid: Int32?) -> Bool { five.contains { $0.pid == pid } }
+
+    /// What is past the five largest; nil when nothing is.
+    package func other(outsideMiB: Int64) -> Other? {
+        let top = Set(five.map(\.pid))
+        let (apps, mine) = (rows.filter { !top.contains($0.app.processIdentifier) }, !top.contains(nil) && yours.mib > 0)
+        // Without a compressor reading its RAM cannot be told apart, so the system's part holds it, and says so.
+        let read = remainder(outsideMiB: outsideMiB)
+        let system = read ?? max(0, outsideMiB - rows.reduce(0) { $0 + $1.ramMiB } - yours.ramMiB)
+        let name = read != nil ? "System and other users" : "System, other users and the compressor"
+        guard !apps.isEmpty || mine || system > 0 else { return nil }
+        let sum = { (f: (Row) -> Int64, y: Int64) in apps.reduce(0) { $0 + f($1) } + (mine ? y : 0) }
+        return Other(rows: apps, yours: mine, systemMiB: system, systemName: name, mib: sum(\.mib, yours.mib) + system,
+                     ramMiB: sum(\.ramMiB, yours.ramMiB) + system, compressedMiB: sum(\.compressedMiB, yours.compressedMiB))
+    }
+
     /// The bar's outside part by what it is made of: the five largest rows by memory in RAM, the
-    /// person's other processes among them (`pid` nil), largest first; the RAM the compressor
-    /// occupies; then the plain rest. A shared page counts in each process's RAM, so when the five
-    /// and the compressor come to more than the part, the five are drawn scaled down together to
-    /// fit, their hovers still giving their own figures; the compressor keeps its size, cut to the part.
+    /// person's other processes among them (`pid` nil), largest first; Other, what is left of the
+    /// part; the RAM the compressor occupies. A shared page counts in each process's RAM, so when the
+    /// five and the compressor come to more than the part, the five are drawn scaled down together
+    /// to fit, their hovers still giving their own figures, and Other is not drawn; the compressor
+    /// keeps its size, cut to the part.
     package func zones(outsideMiB: Int64) -> (zones: [Zone], restMiB: Int64) {
         let (part, g) = (max(0, outsideMiB), Formatting.gib)
-        let top = Zone.largest(rows.map { Zone(name: $0.name, mib: $0.ramMiB, pid: $0.app.processIdentifier) } + [Zone(name: yours.name, mib: yours.ramMiB, pid: nil)])
+        let top = five
         let compressor = min(max(0, system.compressor?.occupiedMiB ?? 0), part)
         let (sum, room) = (top.reduce(0) { $0 + $1.mib }, part - compressor)
         var zones = top.map { z in
-            Zone(name: z.name, mib: sum > room ? z.mib * room / sum : z.mib, pid: z.pid,
+            Zone(name: z.name, mib: sum > room ? Int64(Double(z.mib) * Double(room) / Double(sum)) : z.mib, pid: z.pid,
                  hover: "\(z.name): \(g(z.mib)) in RAM" + (sum > room ? "\ndrawn scaled to fit the bar" : ""))
         }.filter { $0.mib > 0 }
+        if sum < room {
+            let parts = other(outsideMiB: outsideMiB)?.parts ?? ""
+            zones.append(Zone(name: "Other", mib: room - sum, other: true,
+                              hover: "Other: about \(g(room - sum)) in RAM: " + (parts.isEmpty ? "system and other users" : parts)))
+        }
         if let c = system.compressor, compressor > 0 {
             zones.append(Zone(name: "compressed memory", mib: compressor, compressed: true,
                               hover: "compressed memory: about \(g(c.occupiedMiB)) of RAM, holding \(g(c.storedMiB))"
@@ -253,10 +316,11 @@ package struct OutsideList {
         return (zones, part - zones.reduce(0) { $0 + $1.mib })
     }
 
-    /// A row's bar, an app's or the person's other processes', against one scale for the whole
-    /// list: the largest memory in RAM and compressed among them is the full width.
-    package func twoTone(ramMiB: Int64, compressedMiB: Int64) -> TwoTone {
-        let scale = Double(max(1, (rows.map { $0.ramMiB + $0.compressedMiB } + [yours.ramMiB + yours.compressedMiB]).max() ?? 0))
+    /// A row's bar, an app's, the person's other processes' or Other's, against one scale for the
+    /// whole list: the largest memory in RAM and compressed among them is the full width.
+    package func twoTone(ramMiB: Int64, compressedMiB: Int64, outsideMiB: Int64) -> TwoTone {
+        let other = other(outsideMiB: outsideMiB).map { [$0.ramMiB + $0.compressedMiB] } ?? []
+        let scale = Double(max(1, (rows.map { $0.ramMiB + $0.compressedMiB } + [yours.ramMiB + yours.compressedMiB] + other).max() ?? 0))
         return TwoTone(ram: Double(max(0, ramMiB)) / scale, compressed: Double(max(0, compressedMiB)) / scale)
     }
 
