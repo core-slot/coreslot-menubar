@@ -4,14 +4,15 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.2.1 (2026-12-02)
 
 ### Changed
 
 - The bar's outside part ends its five largest with Other, in a plum hue of its own: the apps past
   the five, your other processes when they are not among them, and system and other users. In the
   outside block, Other is one row with its size and bar; open, it lists its apps, with Quit, your
-  other processes and system and other users.
+  other processes and system and other users, which holds the compressor's RAM, and says so, when
+  the compressor could not be read.
 - A bar part's name and size show under the bar as soon as the pointer is on it, and stay until it
   leaves; every part has one, the free and reserve parts their legend item's words.
 - Another machine's detail has its own outside block: its apps, Other and your other processes,
@@ -20,11 +21,6 @@ All notable changes to this project are recorded here. The format follows
 - Settings show this app's version, and the Homebrew command that updates it with a Copy button.
 - Free for new commands is light green and the reserve a darker grey, no longer two near-identical
   greys. Holding the mouse down on either legend item lights its part of the bar.
-
-## v0.2.1 (2026-12-02)
-
-### Changed
-
 - The memory bar's compressor zone is dotted, darker than outside's plain rest, and has a legend
   item after outside's: "of it compressed 21.5 GiB, holding 48.6 GiB". A click on it opens the
   outside block, as outside's item does. When the jobs compress heavily and the compressor takes

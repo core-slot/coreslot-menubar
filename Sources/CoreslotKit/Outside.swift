@@ -204,21 +204,23 @@ package struct OutsideList {
     }
 
     /// Everything in outside past the five largest: the apps past them, the person's other
-    /// processes when they are not among them, and system and other users. `mib` is the size
-    /// column's figure, the apps' footprints and the system's RAM.
+    /// processes when they are not among them, and the system's part. `mib` is the size column's
+    /// figure, the apps' footprints and the system's RAM.
     package struct Other {
         package let rows: [Row]
         package let yours: Bool
-        /// "System and other users", nil when it could not be counted.
-        package let systemMiB: Int64?
+        /// The system's part: system and other users, with the compressor's RAM in it while the
+        /// compressor could not be read (`systemName` says which).
+        package let systemMiB: Int64
+        package let systemName: String
         package let mib: Int64, ramMiB: Int64, compressedMiB: Int64
 
         package var detail: String { OutsideList.detail(ramMiB: ramMiB, compressedMiB: compressedMiB) }
 
         /// "3 more apps, your other processes and system and other users".
-        var parts: String {
+        package var parts: String {
             OutsideList.joined((rows.isEmpty ? [] : ["\(rows.count) more app" + (rows.count == 1 ? "" : "s")])
-                + (yours ? ["your other processes"] : []) + ((systemMiB ?? 0) > 0 ? ["system and other users"] : []))
+                + (yours ? ["your other processes"] : []) + (systemMiB > 0 ? [systemName.lowercased()] : []))
         }
     }
 
@@ -266,11 +268,15 @@ package struct OutsideList {
     /// What is past the five largest; nil when nothing is.
     package func other(outsideMiB: Int64) -> Other? {
         let top = Set(five.map(\.pid))
-        let (apps, mine, system) = (rows.filter { !top.contains($0.app.processIdentifier) }, !top.contains(nil) && yours.mib > 0, remainder(outsideMiB: outsideMiB))
-        guard !apps.isEmpty || mine || (system ?? 0) > 0 else { return nil }
+        let (apps, mine) = (rows.filter { !top.contains($0.app.processIdentifier) }, !top.contains(nil) && yours.mib > 0)
+        // Without a compressor reading its RAM cannot be told apart, so the system's part holds it, and says so.
+        let read = remainder(outsideMiB: outsideMiB)
+        let system = read ?? max(0, outsideMiB - rows.reduce(0) { $0 + $1.ramMiB } - yours.ramMiB)
+        let name = read != nil ? "System and other users" : "System, other users and the compressor"
+        guard !apps.isEmpty || mine || system > 0 else { return nil }
         let sum = { (f: (Row) -> Int64, y: Int64) in apps.reduce(0) { $0 + f($1) } + (mine ? y : 0) }
-        return Other(rows: apps, yours: mine, systemMiB: system, mib: sum(\.mib, yours.mib) + (system ?? 0),
-                     ramMiB: sum(\.ramMiB, yours.ramMiB) + (system ?? 0), compressedMiB: sum(\.compressedMiB, yours.compressedMiB))
+        return Other(rows: apps, yours: mine, systemMiB: system, systemName: name, mib: sum(\.mib, yours.mib) + system,
+                     ramMiB: sum(\.ramMiB, yours.ramMiB) + system, compressedMiB: sum(\.compressedMiB, yours.compressedMiB))
     }
 
     /// The bar's outside part by what it is made of: the five largest rows by memory in RAM, the

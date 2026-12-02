@@ -28,7 +28,8 @@ commands, and the same on another machine. Withdrawing, stopping and quitting al
 
 The app never writes into coreslot's state directory and opens no network connection of its own:
 it runs the `coreslot` binary it found and, for other machines, `/usr/bin/ssh`. Every number it
-shows is one coreslot reports, or is marked as a forecast.
+shows is one coreslot reports, or is marked as a forecast, except what outside coreslot is made
+of, which the app reads from this Mac's process table.
 
 ## Other machines
 

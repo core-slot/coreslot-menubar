@@ -161,11 +161,11 @@ struct OutsideListView: View {
                                 VStack(alignment: .leading, spacing: 3) { ForEach(other.rows, id: \.app.processIdentifier) { row($0, otherZone) } }
                             }
                             if other.yours { YoursView(list: list, zone: otherZone, tone: tone(list.yours.ramMiB, list.yours.compressedMiB), open: $yoursOpen) }
-                            if let system = other.systemMiB, system > 0 {
+                            if other.systemMiB > 0 {
                                 HStack {
-                                    Text("System and other users")
+                                    Text(other.systemName)
                                     Spacer(minLength: 6)
-                                    Text(Formatting.gib(system)).monospacedDigit()
+                                    Text(Formatting.gib(other.systemMiB)).monospacedDigit()
                                 }
                                 .foregroundStyle(.secondary)
                             }
