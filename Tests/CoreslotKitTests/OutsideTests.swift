@@ -344,6 +344,39 @@ private let dockerProcesses = [
         if (table.memory().swapMiB ?? 0) > 0 { #expect(procs.contains { $0.uid == getuid() && $0.compressed > 0 }) }
     }
 
+    // Two processes of one app at Int64.max bytes each, six apps, outside at 2^40 MiB: the sums
+    // saturate, every figure is within 2^40 MiB, the five are scaled in Double, and every text the
+    // popover reads is built without a trap.
+    // Mutation: `+=` for `plus` in the scan; it traps, red. Mutation: scale in Int64 (`z.mib * room / sum`); it traps, red.
+    // Mutation: no clamp in `mib`; the row is 2^43 MiB, red.
+    @Test func noFigureOverflowsWhateverTheTableSays() throws {
+        let top: Int64 = 1 << 40
+        var entries: [ProcessEntry] = []
+        var apps: [App] = []
+        for i in 0..<7 {
+            let pid = Int32(100 + 10 * i), c = UInt64(i + 1)
+            for extra: Int32 in [0, 1] {
+                entries.append(ProcessEntry(pid: pid + extra, ppid: 1, uid: mine, name: "proc", coalition: c, footprint: .max, resident: .max, compressed: .max))
+            }
+            if i < 6 { apps.append(App(pid, "App \(i)")) }
+        }
+        let system = SystemMemory(compressor: .init(occupiedMiB: 1 << 20, storedMiB: top), swapMiB: top)
+        let list = try scan(entries, apps, system: system)
+        let biggest: Bool = list.rows.allSatisfy { r in r.mib == top && r.ramMiB == top && r.compressedMiB == top }
+        #expect(biggest && list.yours.mib == top)
+        let outsides: [Int64] = [0, 1 << 30, top]
+        for outside in outsides {
+            let z = list.zones(outsideMiB: outside)
+            let inside: Bool = z.zones.allSatisfy { zone in zone.mib >= 0 && zone.mib <= outside && zone.hover != nil }
+            #expect(inside && z.restMiB >= 0 && z.restMiB <= outside)
+            let other = list.other(outsideMiB: outside)
+            let texts: [String?] = [other?.detail, other?.parts, list.compressedLegend(outsideMiB: outside), list.compressorLine(outsideMiB: outside)?.text,
+                                    list.swapLine, list.yours.detail, list.covering(shortMiB: outside)]
+            #expect(texts.count == 7 && list.rows.map { r in r.detail }.count == 6 && list.remainder(outsideMiB: outside) != nil)
+            #expect(list.twoTone(ramMiB: top, compressedMiB: top, outsideMiB: outside).ram <= 1)
+        }
+    }
+
     // Mutation: keep zones of 0 MiB; an empty scan gives the person's other processes at 0, red.
     @Test func anEmptyScanIsAllOther() throws {
         let z = try scan([], []).zones(outsideMiB: 7000)

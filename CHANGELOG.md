@@ -11,8 +11,8 @@ All notable changes to this project are recorded here. The format follows
 - The bar's outside part ends its five largest with Other, in a plum hue of its own: the apps past
   the five, your other processes when they are not among them, and system and other users. In the
   outside block, Other is one row with its size and bar; open, it lists its apps, with Quit, your
-  other processes and system and other users, which holds the compressor's RAM, and says so, when
-  the compressor could not be read.
+  other processes and system and other users. When the compressor could not be read, that last
+  part holds the compressor's RAM too and is named "System, other users and the compressor".
 - A bar part's name and size show under the bar as soon as the pointer is on it, and stay until it
   leaves; every part has one, the free and reserve parts their legend item's words.
 - Free for new commands is light green and the reserve a darker grey, no longer two near-identical
