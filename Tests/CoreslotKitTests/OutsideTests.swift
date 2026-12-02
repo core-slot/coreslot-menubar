@@ -211,6 +211,19 @@ private let dockerProcesses = [
         #expect(try list().zones(outsideMiB: 7000).zones.contains { $0.compressed } == false)
     }
 
+    // Jobs compress heavily: the compressor's 21.5 GiB of RAM is more than the outside part
+    // (19.5), so its zone is cut to the part and no word says all of it is outside.
+    // Mutation: "of it" whatever the part; red. Mutation: no word on the cut in the hover or the line; red.
+    @Test func aCompressorLargerThanOutsideIsNotCalledPartOfIt() throws {
+        let list = try compressed()
+        #expect(list.zones(outsideMiB: 20000).zones.map(\.mib) == [20000])
+        #expect(list.compressedLegend(outsideMiB: 20000) == "compressed 21.5 GiB, holding 48.6 GiB, not all of it outside")
+        #expect(list.compressorLine(outsideMiB: 20000)! == ("Compressed memory, holding 48.6 GiB, not all of it outside", 22016))
+        #expect(list.zones(outsideMiB: 20000).zones.last?.hover
+            == "compressed memory: about 21.5 GiB of RAM, holding 48.6 GiB\nnot all of it outside: drawn cut to the part")
+        #expect(list.compressorLine(outsideMiB: 0) == nil && list.compressedLegend(outsideMiB: 0) == nil)
+    }
+
     // Mutation: count only each group's first process's compressed memory; Safari's 14.6, red.
     // Mutation: leave the person's other processes' compressed memory at 0; red.
     // Mutation: the footprint less RAM again; the editor's helper with graphics memory shows 0.3, red.
@@ -220,7 +233,7 @@ private let dockerProcesses = [
         let safari = try #require(list.rows.first { $0.name == "Safari" })
         #expect(safari.mib == 23040 && safari.ramMiB == 4198 && safari.compressedMiB == 18842)
         #expect(safari.detail == "in RAM 4.1 · compressed or in swap 18.4")
-        #expect(list.yours.compressedMiB == 500 && list.yours.ramMiB == 1500)
+        #expect(list.yours.compressedMiB == 500 && list.yours.ramMiB == 1500 && list.yours.detail == "in RAM 1.5 · compressed or in swap 0.5")
         #expect(OutsideList.footprintNote.contains("so the sizes can add up to more than outside;"))
         let editor = try #require(try scan([p(100, 1, 7, 400, ram: 300), p(101, 100, 7, 500, ram: 300)], [App(100, "Code Editor")]).rows.first)
         #expect(editor.compressedMiB == 0 && editor.detail == "in RAM 0.6")
@@ -244,6 +257,7 @@ private let dockerProcesses = [
     // Mutation: the item's size as what it holds; red.
     @Test func theCompressorHasALegendItem() throws {
         #expect(try compressed().compressedLegend(outsideMiB: segment) == "of it compressed 21.5 GiB, holding 48.6 GiB")
+        #expect(try compressed().compressorLine(outsideMiB: segment)! == ("Compressed memory, holding 48.6 GiB", 22016))
         #expect(try list().compressedLegend(outsideMiB: 7000) == nil)
         #expect(try compressed(.init(swapMiB: 20582)).compressedLegend(outsideMiB: segment) == nil)
         #expect(try compressed(.init(compressor: .init(occupiedMiB: 0, storedMiB: 0))).compressedLegend(outsideMiB: segment) == nil)

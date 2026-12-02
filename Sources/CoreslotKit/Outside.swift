@@ -179,11 +179,7 @@ package struct OutsideList {
         /// Quit is offered: a `.regular` app or Docker Desktop, not Finder, not this app, running no job.
         package let quits: Bool
 
-        /// "in RAM 4.1 · compressed or in swap 18.4", in GiB; the second part when it shows.
-        package var detail: String {
-            let compressed = Formatting.gibNumber(compressedMiB)
-            return "in RAM \(Formatting.gibNumber(ramMiB))" + (compressed == "0.0" ? "" : " · compressed or in swap \(compressed)")
-        }
+        package var detail: String { OutsideList.detail(ramMiB: ramMiB, compressedMiB: compressedMiB) }
     }
 
     package struct Named: Sendable, Equatable {
@@ -191,6 +187,15 @@ package struct OutsideList {
         package let mib: Int64
         package var ramMiB: Int64 = 0
         package var compressedMiB: Int64 = 0
+
+        package var detail: String { OutsideList.detail(ramMiB: ramMiB, compressedMiB: compressedMiB) }
+    }
+
+    /// A row's line under its bar: "in RAM 4.1 · compressed or in swap 18.4", in GiB; the second
+    /// part when it shows.
+    static func detail(ramMiB: Int64, compressedMiB: Int64) -> String {
+        let compressed = Formatting.gibNumber(compressedMiB)
+        return "in RAM \(Formatting.gibNumber(ramMiB))" + (compressed == "0.0" ? "" : " · compressed or in swap \(compressed)")
     }
 
     /// A row's two-tone bar, as fractions of the list's scale: its memory in RAM, then its compressed.
@@ -242,7 +247,8 @@ package struct OutsideList {
         }.filter { $0.mib > 0 }
         if let c = system.compressor, compressor > 0 {
             zones.append(Zone(name: "compressed memory", mib: compressor, compressed: true,
-                              hover: "compressed memory: about \(g(c.occupiedMiB)) of RAM, holding \(g(c.storedMiB))"))
+                              hover: "compressed memory: about \(g(c.occupiedMiB)) of RAM, holding \(g(c.storedMiB))"
+                                  + (compressor < c.occupiedMiB ? "\nnot all of it outside: drawn cut to the part" : "")))
         }
         return (zones, part - zones.reduce(0) { $0 + $1.mib })
     }
@@ -254,11 +260,28 @@ package struct OutsideList {
         return TwoTone(ram: Double(max(0, ramMiB)) / scale, compressed: Double(max(0, compressedMiB)) / scale)
     }
 
-    /// The legend item after outside's: "of it compressed 21.5 GiB, holding 48.6 GiB"; nil while
-    /// the bar draws no compressor zone.
+    /// The compressor while the bar draws its zone, and whether its RAM is more than the outside
+    /// part, so the zone is cut: the jobs' and Docker's footprints count the rest.
+    private func compressor(outsideMiB: Int64) -> (c: SystemMemory.Compressor, cut: Bool)? {
+        guard let c = system.compressor, c.occupiedMiB > 0, outsideMiB > 0 else { return nil }
+        return (c, c.occupiedMiB > outsideMiB)
+    }
+
+    /// The legend item after outside's: "of it compressed 21.5 GiB, holding 48.6 GiB", or with
+    /// more than outside, "compressed 21.5 GiB, holding 48.6 GiB, not all of it outside"; nil
+    /// while the bar draws no compressor zone.
     package func compressedLegend(outsideMiB: Int64) -> String? {
-        guard let c = system.compressor, zones(outsideMiB: outsideMiB).zones.contains(where: \.compressed) else { return nil }
-        return "of it compressed \(Formatting.gib(c.occupiedMiB)), holding \(Formatting.gib(c.storedMiB))"
+        compressor(outsideMiB: outsideMiB).map { c, cut in
+            (cut ? "" : "of it ") + "compressed \(Formatting.gib(c.occupiedMiB)), holding \(Formatting.gib(c.storedMiB))" + (cut ? ", not all of it outside" : "")
+        }
+    }
+
+    /// The outside block's line: "Compressed memory, holding 48.6 GiB" and the RAM it occupies,
+    /// worded as the legend item; nil while the bar draws no compressor zone.
+    package func compressorLine(outsideMiB: Int64) -> (text: String, mib: Int64)? {
+        compressor(outsideMiB: outsideMiB).map { c, cut in
+            ("Compressed memory, holding \(Formatting.gib(c.storedMiB))" + (cut ? ", not all of it outside" : ""), c.occupiedMiB)
+        }
     }
 
     /// "Swap: 20.1 GiB on disk, compressed memory that did not fit in RAM", under the bar's legend;

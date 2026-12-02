@@ -23,15 +23,20 @@ enum Palette {
 
     static func label(_ index: Int) -> Color { colors[index % colors.count] }
 
-    /// Compressed memory is always dotted: dots 3 pt apart over the compressor's grey, cut to the rectangle.
+    /// Compressed memory is always dotted: dots 3 pt apart over the compressor's grey, each wholly
+    /// inside the rectangle, the rows centred in its height.
     static func dots(_ sketch: inout Sketcher, _ rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
         sketch.fill(Path(rect), with: compressed)
+        let (d, step) = (1.7, 3.0)
+        guard rect.width >= d, rect.height >= d else { return }
+        let rows = Int((rect.height - d) / step) + 1
+        let top = rect.minY + (rect.height - Double(rows - 1) * step - d) / 2
         var dots = Path()
-        for y in stride(from: rect.minY + 1, to: rect.maxY, by: 3) {
-            for x in stride(from: rect.minX + 1, to: rect.maxX, by: 3) { dots.addEllipse(in: CGRect(x: x - 0.85, y: y - 0.85, width: 1.7, height: 1.7)) }
+        for row in 0..<rows {
+            for x in stride(from: rect.minX + 0.5, through: rect.maxX - d, by: step) { dots.addEllipse(in: CGRect(x: x, y: top + Double(row) * step, width: d, height: d)) }
         }
-        sketch.fill(dots.intersection(Path(rect)), with: Color.primary.opacity(0.55))
+        sketch.fill(dots, with: Color.primary.opacity(0.55))
     }
 
     /// A zone: its own hue over its family's tone, outside's grey or Docker's slate. Closed, the

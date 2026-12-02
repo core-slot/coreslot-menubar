@@ -132,7 +132,7 @@ struct OutsideListView: View {
                                        quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
                     }
                 }
-                ScrollsPast(count: list.rows.count, rowHeight: 37) { rows }
+                ScrollsPast(count: list.rows.count, rowHeight: 41) { rows }
                 let yoursZone = zones.firstIndex { $0.pid == nil && !$0.compressed }
                 Button { expanded.toggle() } label: {
                     HStack {
@@ -146,7 +146,8 @@ struct OutsideListView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                TwoToneBar(tone: list.twoTone(ramMiB: list.yours.ramMiB, compressedMiB: list.yours.compressedMiB), zone: yoursZone)
+                TwoToneBar(tone: list.twoTone(ramMiB: list.yours.ramMiB, compressedMiB: list.yours.compressedMiB), zone: yoursZone).padding(.vertical, 2)
+                Text(list.yours.detail).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).padding(.leading, 14)
                 if expanded {
                     ForEach(list.yoursTop, id: \.name) { p in
                         HStack {
@@ -158,13 +159,13 @@ struct OutsideListView: View {
                         .foregroundStyle(.secondary)
                     }
                 }
-                if zones.contains(where: \.compressed), let s = list.system.compressor {
+                if let line = list.compressorLine(outsideMiB: outsideMiB) {
                     HStack {
                         Sketch { context, size in Palette.dots(&context, CGRect(origin: .zero, size: size)) }
                             .frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2)).accessibilityHidden(true)
-                        Text("Compressed memory, holding \(Formatting.gib(s.storedMiB))")
+                        Text(line.text)
                         Spacer(minLength: 6)
-                        Text(Formatting.gib(s.occupiedMiB)).monospacedDigit()
+                        Text(Formatting.gib(line.mib)).monospacedDigit()
                     }
                     .foregroundStyle(.secondary)
                 }
