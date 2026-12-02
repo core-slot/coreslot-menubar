@@ -675,14 +675,15 @@ private final class FixtureApp: RunningApp, Sendable {
 
 /// A made-up process table: the busy fixture's jobs under the shell window's coalition, Docker
 /// Desktop with its VM, and the person's other processes, all in RAM. `compressed`: the
-/// `compressed` variant's Mac instead. No real process or figure is read.
+/// `compressed` variant's Mac instead, each process's footprint less its RAM compressed. No real process or figure is read.
 private struct FixtureProcesses: ProcessTable {
     var compressed = false
 
     func list() -> [ProcessEntry]? {
         let me = getuid()
         let q = { (pid: Int32, ppid: Int32, coalition: UInt64?, mib: Int64, name: String, ram: Int64?) in
-            ProcessEntry(pid: pid, ppid: ppid, uid: me, name: name, coalition: coalition, footprint: mib << 20, resident: (ram ?? mib) << 20)
+            ProcessEntry(pid: pid, ppid: ppid, uid: me, name: name, coalition: coalition, footprint: mib << 20, resident: (ram ?? mib) << 20,
+                         compressed: (mib - (ram ?? mib)) << 20)
         }
         if compressed {
             return [

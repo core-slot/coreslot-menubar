@@ -29,9 +29,9 @@ private final class App: RunningApp {
 
 private let mine: UInt32 = 501
 
-/// `ram`: its resident size, 0 by default.
-private func p(_ pid: Int32, _ ppid: Int32, _ coalition: UInt64?, _ mib: Int64, _ name: String = "proc", uid: UInt32 = mine, ram: Int64 = 0) -> ProcessEntry {
-    ProcessEntry(pid: pid, ppid: ppid, uid: uid, name: name, coalition: coalition, footprint: mib << 20, resident: ram << 20)
+/// `ram`: its resident size, `cmp` its compressed memory, 0 by default.
+private func p(_ pid: Int32, _ ppid: Int32, _ coalition: UInt64?, _ mib: Int64, _ name: String = "proc", uid: UInt32 = mine, ram: Int64 = 0, cmp: Int64 = 0) -> ProcessEntry {
+    ProcessEntry(pid: pid, ppid: ppid, uid: uid, name: name, coalition: coalition, footprint: mib << 20, resident: ram << 20, compressed: cmp << 20)
 }
 
 /// The busy fixture: holds at pids 41001–41003, waiting tickets at 41010–41012.
@@ -165,13 +165,15 @@ private let dockerProcesses = [
     }
 
     /// The reference Mac: outside 39.4 GiB; the compressor occupies 21.5 GiB of RAM holding
-    /// 48.6 GiB; 20.1 GiB in swap. Safari 22.5 GiB with 4.1 in RAM, Chrome 21.0 with 8.7; the five
-    /// largest in RAM (18 707 MiB) and the compressor come to 40 723, more than the part.
+    /// 48.6 GiB; 20.1 GiB in swap. Safari 22.5 GiB with 4.1 in RAM and 18.4 compressed in two
+    /// processes, Chrome 21.0 with 8.7 and 12.3; the five largest in RAM (18 707 MiB) and the
+    /// compressor come to 40 723, more than the part.
     private let segment: Int64 = 40346
     private let reference = SystemMemory(compressor: .init(occupiedMiB: 22016, storedMiB: 49766), swapMiB: 20582)
     private func compressed(_ system: SystemMemory? = nil) throws -> OutsideList {
-        try scan([p(100, 1, 7, 23040, ram: 4198), p(200, 1, 8, 21504, ram: 8909), p(300, 1, 9, 3600, ram: 3000), p(400, 1, 10, 1500, ram: 1100),
-                  p(500, 1, 11, 900, ram: 700), p(900, 1, 12, 2000, "node", ram: 1500)],
+        try scan([p(100, 1, 7, 23040, ram: 4198, cmp: 15000), p(101, 100, 7, 0, cmp: 3842), p(200, 1, 8, 21504, ram: 8909, cmp: 12595),
+                  p(300, 1, 9, 3600, ram: 3000, cmp: 600), p(400, 1, 10, 1500, ram: 1100), p(500, 1, 11, 900, ram: 700),
+                  p(900, 1, 12, 2000, "node", ram: 1500, cmp: 300), p(901, 1, 13, 0, "node", cmp: 200)],
                  [App(100, "Safari"), App(200, "Chrome"), App(300, "Code Editor"), App(400, "Chat"), App(500, "Mail")], system: system ?? reference)
     }
 
@@ -209,17 +211,42 @@ private let dockerProcesses = [
         #expect(try list().zones(outsideMiB: 7000).zones.contains { $0.compressed } == false)
     }
 
-    // A helper's shared pages make the resident size above the footprint.
-    // Mutation: no clamp at 0; the editor's is -100, red.
+    // Mutation: count only each group's first process's compressed memory; Safari's 14.6, red.
+    // Mutation: leave the person's other processes' compressed memory at 0; red.
+    // Mutation: the footprint less RAM again; the editor's helper with graphics memory shows 0.3, red.
     // Mutation: the note says the sizes "add up to more than outside" whatever is compressed; red.
-    @Test func aRowsCompressedOrInSwapIsTheFootprintLessRAM() throws {
+    @Test func aRowsCompressedMemoryIsItsProcessesSummed() throws {
         let list = try compressed()
         let safari = try #require(list.rows.first { $0.name == "Safari" })
-        #expect(safari.mib == 23040 && safari.ramMiB == 4198 && safari.elsewhereMiB == 18842)
+        #expect(safari.mib == 23040 && safari.ramMiB == 4198 && safari.compressedMiB == 18842)
         #expect(safari.detail == "in RAM 4.1 · compressed or in swap 18.4")
+        #expect(list.yours.compressedMiB == 500 && list.yours.ramMiB == 1500)
         #expect(OutsideList.footprintNote.contains("so the sizes can add up to more than outside;"))
-        let editor = try #require(try scan([p(100, 1, 7, 400, ram: 300), p(101, 100, 7, 100, ram: 300)], [App(100, "Code Editor")]).rows.first)
-        #expect(editor.elsewhereMiB == 0 && editor.detail == "in RAM 0.6")
+        let editor = try #require(try scan([p(100, 1, 7, 400, ram: 300), p(101, 100, 7, 500, ram: 300)], [App(100, "Code Editor")]).rows.first)
+        #expect(editor.compressedMiB == 0 && editor.detail == "in RAM 0.6")
+    }
+
+    // Safari's 4.1 in RAM and 18.4 compressed is the largest: the full width.
+    // Mutation: each row against its own total; Chrome fills its bar, red.
+    // Mutation: the scale from the app rows only; the person's other processes, larger here, overflow, red.
+    // Mutation: drop the max(1, …); a list of zeros gives NaN, red.
+    @Test func everyRowsBarSharesTheLargestRowsScale() throws {
+        let list = try compressed()
+        #expect(list.twoTone(ramMiB: 4198, compressedMiB: 18842) == .init(ram: 4198.0 / 23040, compressed: 18842.0 / 23040))
+        #expect(list.twoTone(ramMiB: 8909, compressedMiB: 12595) == .init(ram: 8909.0 / 23040, compressed: 12595.0 / 23040))
+        #expect(list.twoTone(ramMiB: 0, compressedMiB: 0) == .init(ram: 0, compressed: 0))
+        let yoursLargest = try scan([p(100, 1, 7, 1000, ram: 1000), p(900, 1, 12, 2000, "node", ram: 1500, cmp: 500)], [App(100, "Browser")])
+        #expect(yoursLargest.twoTone(ramMiB: 1000, compressedMiB: 0) == .init(ram: 0.5, compressed: 0))
+        #expect(try scan([], []).twoTone(ramMiB: 0, compressedMiB: 0) == .init(ram: 0, compressed: 0))
+    }
+
+    // Mutation: the item whether or not the bar draws the compressor; red without one.
+    // Mutation: the item's size as what it holds; red.
+    @Test func theCompressorHasALegendItem() throws {
+        #expect(try compressed().compressedLegend(outsideMiB: segment) == "of it compressed 21.5 GiB, holding 48.6 GiB")
+        #expect(try list().compressedLegend(outsideMiB: 7000) == nil)
+        #expect(try compressed(.init(swapMiB: 20582)).compressedLegend(outsideMiB: segment) == nil)
+        #expect(try compressed(.init(compressor: .init(occupiedMiB: 0, storedMiB: 0))).compressedLegend(outsideMiB: segment) == nil)
     }
 
     // "System and other users" as the bar counts: outside less the rows' and the person's other
@@ -233,7 +260,7 @@ private let dockerProcesses = [
 
     // Mutation: the line whatever swap holds; red at 0.
     @Test func theSwapLineShowsOnlyWhenSwapIsUsed() throws {
-        #expect(try compressed().swapLine == "Swap on disk: 20.1 GiB (not counted in RAM above)")
+        #expect(try compressed().swapLine == "Swap: 20.1 GiB on disk, compressed memory that did not fit in RAM")
         #expect(try compressed(.init(compressor: reference.compressor, swapMiB: 0)).swapLine == nil)
         #expect(try list().swapLine == nil)
     }
@@ -245,7 +272,7 @@ private let dockerProcesses = [
         #expect(noSwap.swapLine == nil && noSwap.zones(outsideMiB: segment).zones.last?.mib == 22016)
         let noCompressor = try compressed(.init(swapMiB: 20582))
         #expect(!noCompressor.zones(outsideMiB: segment).zones.contains { $0.compressed } && noCompressor.remainder(outsideMiB: segment) == nil)
-        #expect(noCompressor.swapLine == "Swap on disk: 20.1 GiB (not counted in RAM above)")
+        #expect(noCompressor.swapLine == "Swap: 20.1 GiB on disk, compressed memory that did not fit in RAM")
     }
 
     // What quitting surely frees is what is in RAM: at 7.8 GiB short, Safari's footprint (22.5 GiB)
@@ -259,6 +286,16 @@ private let dockerProcesses = [
         #expect(list.bar(row("Chrome"), shortMiB: 8000).enoughAlone)
         #expect(list.covering(shortMiB: 8000) == "Chrome alone: at least 8.7 GiB")
         #expect(list.covering(shortMiB: 10000) == "Chrome and Safari together: at least 12.8 GiB")
+    }
+
+    // The live table on this Mac: with swap in use, some own process has compressed memory, or
+    // the check is skipped.
+    // Mutation: return 0 from `DarwinProcessTable.compressed`; red where swap is used.
+    @Test func theLiveTableReadsOwnCompressedMemory() throws {
+        let table = DarwinProcessTable()
+        let procs = try #require(table.list())
+        #expect(procs.contains { $0.pid == getpid() })
+        if (table.memory().swapMiB ?? 0) > 0 { #expect(procs.contains { $0.uid == getuid() && $0.compressed > 0 }) }
     }
 
     // Mutation: keep zones of 0 MiB; an empty scan gives the person's other processes at 0, red.

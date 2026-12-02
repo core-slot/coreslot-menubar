@@ -15,9 +15,12 @@ package struct ProcessEntry: Sendable, Equatable {
     package let footprint: Int64
     /// `ri_resident_size`, in bytes: what is in RAM now, a shared page counted in each process.
     package let resident: Int64
+    /// `TASK_VM_INFO`'s `compressed`, in bytes: its pages in the compressor, those swapped out
+    /// included, as Activity Monitor's Compressed Memory column; 0 when it cannot be read.
+    package let compressed: Int64
 
-    package init(pid: Int32, ppid: Int32, uid: UInt32, name: String, coalition: UInt64?, footprint: Int64, resident: Int64 = 0) {
-        (self.pid, self.ppid, self.uid, self.name, self.coalition, self.footprint, self.resident) = (pid, ppid, uid, name, coalition, footprint, resident)
+    package init(pid: Int32, ppid: Int32, uid: UInt32, name: String, coalition: UInt64?, footprint: Int64, resident: Int64 = 0, compressed: Int64 = 0) {
+        (self.pid, self.ppid, self.uid, self.name, self.coalition, self.footprint, self.resident, self.compressed) = (pid, ppid, uid, name, coalition, footprint, resident, compressed)
     }
 }
 
@@ -117,16 +120,18 @@ package struct OutsideScan {
             return ancestors(p.pid).lazy.map(Key.tree).first { members[$0] != nil }
         }
         let busy = Set(jobs.compactMap { byPID[$0].flatMap(group) })
-        var (bytes, ram, yours, yoursRAM) = ([Key: Int64](), [Key: Int64](), [String: Int64](), Int64(0))
+        var (bytes, ram, compressed, yours, yoursRAM, yoursCompressed) = ([Key: Int64](), [Key: Int64](), [Key: Int64](), [String: Int64](), Int64(0), Int64(0))
         for p in procs where !jobs.contains(p.pid) {
             let key = group(p)
             if dockerVMPresent, key == .docker, Self.dockerVMs.contains(p.name) { continue }
             if let key {
                 bytes[key, default: 0] += p.footprint
                 ram[key, default: 0] += p.resident
+                compressed[key, default: 0] += p.compressed
             } else if p.uid == uid {
                 yours[p.name, default: 0] += p.footprint
                 yoursRAM += p.resident
+                yoursCompressed += p.compressed
             }
         }
         let rows = members.map { key, group in
@@ -138,13 +143,14 @@ package struct OutsideScan {
             let runsJobs = busy.contains(key)
             return OutsideList.Row(
                 name: Self.name(outer), also: sorted.filter { $0 !== outer }.map(Self.name), mib: OutsideList.mib(bytes[key] ?? 0),
-                ramMiB: OutsideList.mib(ram[key] ?? 0), app: outer, isDocker: docker, runsJobs: runsJobs,
+                ramMiB: OutsideList.mib(ram[key] ?? 0), compressedMiB: OutsideList.mib(compressed[key] ?? 0), app: outer, isDocker: docker, runsJobs: runsJobs,
                 quits: !runsJobs && outer.processIdentifier != me && outer.bundleIdentifier != "com.apple.finder" && (outer.isRegular || docker))
         }
         let top = yours.map { OutsideList.Named(name: SafeText.display($0), mib: OutsideList.mib($1)) }
         return OutsideList(
             rows: rows.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) },
-            yours: .init(name: "Your other processes", mib: OutsideList.mib(yours.values.reduce(0, +)), ramMiB: OutsideList.mib(yoursRAM)),
+            yours: .init(name: "Your other processes", mib: OutsideList.mib(yours.values.reduce(0, +)), ramMiB: OutsideList.mib(yoursRAM),
+                         compressedMiB: OutsideList.mib(yoursCompressed)),
             yoursTop: Array(top.sorted { ($0.mib, $1.name) > ($1.mib, $0.name) }.prefix(5)), system: readsMemory ? table.memory() : SystemMemory())
     }
 
@@ -163,6 +169,8 @@ package struct OutsideList {
         package let mib: Int64
         /// What of it is in RAM now.
         package let ramMiB: Int64
+        /// What of it is compressed, in the compressor's RAM or in swap: macOS does not say which.
+        package let compressedMiB: Int64
         /// The instance the list was built from: the one quit, and only through `Quitting`.
         package let app: any RunningApp
         package let isDocker: Bool
@@ -171,21 +179,23 @@ package struct OutsideList {
         /// Quit is offered: a `.regular` app or Docker Desktop, not Finder, not this app, running no job.
         package let quits: Bool
 
-        /// Compressed or in swap: the footprint less what is in RAM, never below 0, as resident
-        /// pages shared with other processes can come to more than the footprint.
-        package var elsewhereMiB: Int64 { max(0, mib - ramMiB) }
-
         /// "in RAM 4.1 · compressed or in swap 18.4", in GiB; the second part when it shows.
         package var detail: String {
-            let elsewhere = Formatting.gibNumber(elsewhereMiB)
-            return "in RAM \(Formatting.gibNumber(ramMiB))" + (elsewhere == "0.0" ? "" : " · compressed or in swap \(elsewhere)")
+            let compressed = Formatting.gibNumber(compressedMiB)
+            return "in RAM \(Formatting.gibNumber(ramMiB))" + (compressed == "0.0" ? "" : " · compressed or in swap \(compressed)")
         }
     }
 
     package struct Named: Sendable, Equatable {
         package let name: String
         package let mib: Int64
-        var ramMiB: Int64 = 0
+        package var ramMiB: Int64 = 0
+        package var compressedMiB: Int64 = 0
+    }
+
+    /// A row's two-tone bar, as fractions of the list's scale: its memory in RAM, then its compressed.
+    package struct TwoTone: Sendable, Equatable {
+        package let ram: Double, compressed: Double
     }
 
     package struct ShortBar: Sendable, Equatable {
@@ -237,9 +247,24 @@ package struct OutsideList {
         return (zones, part - zones.reduce(0) { $0 + $1.mib })
     }
 
-    /// "Swap on disk: 20.1 GiB (not counted in RAM above)", under the bar's legend; nil when no swap is used.
+    /// A row's bar, an app's or the person's other processes', against one scale for the whole
+    /// list: the largest memory in RAM and compressed among them is the full width.
+    package func twoTone(ramMiB: Int64, compressedMiB: Int64) -> TwoTone {
+        let scale = Double(max(1, (rows.map { $0.ramMiB + $0.compressedMiB } + [yours.ramMiB + yours.compressedMiB]).max() ?? 0))
+        return TwoTone(ram: Double(max(0, ramMiB)) / scale, compressed: Double(max(0, compressedMiB)) / scale)
+    }
+
+    /// The legend item after outside's: "of it compressed 21.5 GiB, holding 48.6 GiB"; nil while
+    /// the bar draws no compressor zone.
+    package func compressedLegend(outsideMiB: Int64) -> String? {
+        guard let c = system.compressor, zones(outsideMiB: outsideMiB).zones.contains(where: \.compressed) else { return nil }
+        return "of it compressed \(Formatting.gib(c.occupiedMiB)), holding \(Formatting.gib(c.storedMiB))"
+    }
+
+    /// "Swap: 20.1 GiB on disk, compressed memory that did not fit in RAM", under the bar's legend;
+    /// nil when no swap is used.
     package var swapLine: String? {
-        system.swapMiB.flatMap { $0 > 0 ? "Swap on disk: \(Formatting.gib($0)) (not counted in RAM above)" : nil }
+        system.swapMiB.flatMap { $0 > 0 ? "Swap: \(Formatting.gib($0)) on disk, compressed memory that did not fit in RAM" : nil }
     }
 
     /// The closed line's figure: "39.3 GiB", and under the next job's shortfall (`next`'s)
@@ -306,7 +331,8 @@ package struct DarwinProcessTable: ProcessTable {
                 name = Self.path(pid).map { URL(filePath: $0).lastPathComponent } ?? name
             }
             let (footprint, resident) = Self.usage(pid)
-            return ProcessEntry(pid: pid, ppid: kp.kp_eproc.e_ppid, uid: uid, name: name, coalition: Self.coalition(pid), footprint: footprint, resident: resident)
+            return ProcessEntry(pid: pid, ppid: kp.kp_eproc.e_ppid, uid: uid, name: name, coalition: Self.coalition(pid), footprint: footprint,
+                                resident: resident, compressed: Self.compressed(pid))
         }
     }
 
@@ -355,5 +381,19 @@ package struct DarwinProcessTable: ProcessTable {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V0, $0) == 0 }
         }
         return ok ? (Int64(clamping: info.ri_phys_footprint), Int64(clamping: info.ri_resident_size)) : (0, 0)
+    }
+
+    /// `TASK_VM_INFO`'s `compressed`, through the task's name port, which the person's own
+    /// processes give without root; 0 when it is refused or the read fails.
+    private static func compressed(_ pid: pid_t) -> Int64 {
+        var port = mach_port_name_t(MACH_PORT_NULL)
+        guard task_name_for_pid(mach_task_self_, pid, &port) == KERN_SUCCESS else { return 0 }
+        defer { mach_port_deallocate(mach_task_self_, port) }
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let read = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(port, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return read == KERN_SUCCESS ? Int64(clamping: info.compressed) : 0
     }
 }

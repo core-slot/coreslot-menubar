@@ -128,14 +128,15 @@ struct OutsideListView: View {
                 let rows = VStack(alignment: .leading, spacing: 3) {
                     ForEach(list.rows, id: \.app.processIdentifier) { row in
                         OutsideRowView(row: row, zone: zones.firstIndex { $0.pid == row.app.processIdentifier }, bar: next.map { list.bar(row, shortMiB: $0.shortMiB) },
-                                       offer: store.quitting.offer(row.app, now: store.now),
+                                       tone: list.twoTone(ramMiB: row.ramMiB, compressedMiB: row.compressedMiB), offer: store.quitting.offer(row.app, now: store.now),
                                        quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
                     }
                 }
-                ScrollsPast(count: list.rows.count, rowHeight: 30) { rows }
+                ScrollsPast(count: list.rows.count, rowHeight: 37) { rows }
+                let yoursZone = zones.firstIndex { $0.pid == nil && !$0.compressed }
                 Button { expanded.toggle() } label: {
                     HStack {
-                        ZoneSwatch(docker: false, zone: zones.firstIndex { $0.pid == nil && !$0.compressed })
+                        ZoneSwatch(docker: false, zone: yoursZone)
                         Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2)
                         Text(list.yours.name)
                         Spacer(minLength: 6)
@@ -145,6 +146,7 @@ struct OutsideListView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
+                TwoToneBar(tone: list.twoTone(ramMiB: list.yours.ramMiB, compressedMiB: list.yours.compressedMiB), zone: yoursZone)
                 if expanded {
                     ForEach(list.yoursTop, id: \.name) { p in
                         HStack {
@@ -158,7 +160,8 @@ struct OutsideListView: View {
                 }
                 if zones.contains(where: \.compressed), let s = list.system.compressor {
                     HStack {
-                        RoundedRectangle(cornerRadius: 2).fill(Palette.compressed).frame(width: 8, height: 8)
+                        Sketch { context, size in Palette.dots(&context, CGRect(origin: .zero, size: size)) }
+                            .frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2)).accessibilityHidden(true)
                         Text("Compressed memory, holding \(Formatting.gib(s.storedMiB))")
                         Spacer(minLength: 6)
                         Text(Formatting.gib(s.occupiedMiB)).monospacedDigit()
@@ -187,6 +190,7 @@ private struct OutsideRowView: View {
     let row: OutsideList.Row
     let zone: Int?
     let bar: OutsideList.ShortBar?
+    let tone: OutsideList.TwoTone
     let offer: Quitting.Offer
     let quit: () -> Void
     let forceQuit: () -> Void
@@ -194,15 +198,23 @@ private struct OutsideRowView: View {
     @Environment(\.revealsRowActions) private var reveals
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            line
+            if !row.also.isEmpty {
+                Text("also " + row.also.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 14)
+            }
+            TwoToneBar(tone: tone, zone: zone).padding(.vertical, 2)
+            Text(row.detail).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).padding(.leading, 14)
+        }
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+    }
+
+    /// The name, what is offered, the shortfall bar and the size.
+    private var line: some View {
         HStack(spacing: 6) {
             ZoneSwatch(docker: false, zone: zone)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(row.name).lineLimit(1).truncationMode(.middle)
-                if !row.also.isEmpty {
-                    Text("also " + row.also.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Text(row.detail).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-            }
+            Text(row.name).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 6)
             if row.runsJobs {
                 Text("runs coreslot jobs").foregroundStyle(.secondary)
@@ -227,7 +239,27 @@ private struct OutsideRowView: View {
             Text(Formatting.gib(row.mib)).monospacedDigit().frame(width: 52, alignment: .trailing)
         }
         .frame(minHeight: 17)
-        .contentShape(Rectangle())
-        .onHover { hovered = $0 }
+    }
+}
+
+/// A row's memory in RAM, solid in its zone's hue (outside's grey without one), then its
+/// compressed memory, dotted, against the list's one scale; under the name, clear of the size.
+/// Hidden from VoiceOver: the detail line reads the two figures.
+private struct TwoToneBar: View {
+    let tone: OutsideList.TwoTone
+    let zone: Int?
+
+    var body: some View {
+        Sketch { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .primary.opacity(0.08))
+            let ram = CGRect(x: 0, y: 0, width: size.width * tone.ram, height: size.height)
+            if let zone { Palette.zone(&context, ram, docker: false, index: zone, sharp: true) } else { context.fill(Path(ram), with: Palette.outside) }
+            Palette.dots(&context, CGRect(x: ram.maxX, y: 0, width: size.width * tone.compressed, height: size.height))
+        }
+        .frame(height: 4)
+        .clipShape(Capsule())
+        .padding(.leading, 14)
+        .padding(.trailing, 58)
+        .accessibilityHidden(true)
     }
 }
