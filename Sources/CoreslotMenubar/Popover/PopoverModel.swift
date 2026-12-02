@@ -93,7 +93,7 @@ struct MemoryModel {
     var jobs: [JobRow] = []
     var legend: [LegendItem] = []
     var shortfall: String?
-    /// "Swap on disk: 20.1 GiB (not counted in RAM above)" under the legend, from the outside scan, while swap is used.
+    /// "Swap: 20.1 GiB on disk, compressed memory that did not fit in RAM" under the legend, from the outside scan, while swap is used.
     var swap: String?
     /// The bar's outside part, and the next job's shortfall, for the outside list.
     var outsideMiB: Int64 = 0
@@ -323,6 +323,10 @@ extension Store {
         }
         (m.shortfall, m.swap) = (bar.shortfall, outside?.swapLine)
         (m.outsideMiB, m.next) = (bar.segments.first { $0.kind == .outside }?.mib ?? 0, OutsideList.next(doc))
+        // The compressor's item, after outside's: it is part of it.
+        if let text = outside?.compressedLegend(outsideMiB: m.outsideMiB), let i = m.legend.firstIndex(where: { $0.kind == .outside }) {
+            m.legend.insert(.init(kind: .compressed, text: text), at: i + 1)
+        }
         m.dockerMiB = bar.segments.first { $0.kind == .docker }?.mib
         return m
     }

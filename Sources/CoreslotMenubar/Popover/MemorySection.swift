@@ -143,7 +143,7 @@ private struct JobList: View {
     }
 }
 
-/// The whole machine left to right; what coreslot reserves beyond use is hatched.
+/// The whole machine left to right; what coreslot reserves beyond use is hatched, compressed memory dotted.
 struct MemoryBarView: View {
     let segments: [MemoryModel.Segment]
     let hovered: Int?
@@ -159,10 +159,8 @@ struct MemoryBarView: View {
                 x += rect.width
                 if case .zone(let docker, let i) = s.kind {
                     Palette.zone(&context, rect, docker: docker, index: i, sharp: sharp(s.kind))
-                } else if Palette.hatched(s.kind) {
-                    Palette.hatch(&context, rect, Palette.fill(s.kind))
                 } else {
-                    context.fill(Path(rect), with: Palette.fill(s.kind))
+                    Palette.draw(&context, rect, s.kind)
                 }
                 if let hovered, s.hold == hovered, rect.width > 0 { outlined.append(rect) }
             }
@@ -179,14 +177,7 @@ private struct Swatch: View {
     let kind: MemoryModel.Kind
 
     var body: some View {
-        Sketch { context, size in
-            let rect = CGRect(origin: .zero, size: size)
-            if Palette.hatched(kind) {
-                Palette.hatch(&context, rect, Palette.fill(kind))
-            } else {
-                context.fill(Path(rect), with: Palette.fill(kind))
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 2))
+        Sketch { context, size in Palette.draw(&context, CGRect(origin: .zero, size: size), kind) }
+            .clipShape(RoundedRectangle(cornerRadius: 2))
     }
 }

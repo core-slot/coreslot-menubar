@@ -9,8 +9,9 @@ enum Palette {
     /// Docker's slate.
     static let docker = Color(red: 0.42, green: 0.48, blue: 0.56)
     static let outside = Color.secondary.opacity(0.55)
-    /// The compressor's RAM: outside's grey, paler than its zones and its plain rest, a system tone and no app's hue.
-    static let compressed = Color.secondary.opacity(0.3)
+    /// The compressor's RAM: a grey of outside's family under dots (`dots`), a system tone and no
+    /// app's hue, apart from the free tone and from hatching.
+    static let compressed = Hue(0xC0C0C6, 0x5B5B61).color
     /// Each zone's own hue, light and dark: outside's dusty sand, sage, mauve, olive and clay;
     /// Docker's steel, cyan-grey, indigo-grey, teal-blue and periwinkle. Muted (chroma 13 to 22,
     /// the jobs' colours 25 and more), far from the warning orange and the reserve's indigo, and
@@ -21,6 +22,22 @@ enum Palette {
     private static let hueColors = (outside: outsideHues.map(\.color), docker: dockerHues.map(\.color))
 
     static func label(_ index: Int) -> Color { colors[index % colors.count] }
+
+    /// Compressed memory is always dotted: dots 3 pt apart over the compressor's grey, each wholly
+    /// inside the rectangle, the rows centred in its height.
+    static func dots(_ sketch: inout Sketcher, _ rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        sketch.fill(Path(rect), with: compressed)
+        let (d, step) = (1.7, 3.0)
+        guard rect.width >= d, rect.height >= d else { return }
+        let rows = Int((rect.height - d) / step) + 1
+        let top = rect.minY + (rect.height - Double(rows - 1) * step - d) / 2
+        var dots = Path()
+        for row in 0..<rows {
+            for x in stride(from: rect.minX + 0.5, through: rect.maxX - d, by: step) { dots.addEllipse(in: CGRect(x: x, y: top + Double(row) * step, width: d, height: d)) }
+        }
+        sketch.fill(dots, with: Color.primary.opacity(0.55))
+    }
 
     /// A zone: its own hue over its family's tone, outside's grey or Docker's slate. Closed, the
     /// hue is a faint tint at 0.2, neighbours 3 to 8 apart in ΔE2000, and the part still reads as
@@ -42,6 +59,11 @@ enum Palette {
         case .room: Color.primary.opacity(0.07)
         case .reserve: Color.gray.opacity(0.25)
         }
+    }
+
+    /// A bar part or swatch of this kind: hatched, dotted or plain.
+    static func draw(_ sketch: inout Sketcher, _ rect: CGRect, _ kind: MemoryModel.Kind) {
+        if hatched(kind) { hatch(&sketch, rect, fill(kind)) } else if kind == .compressed { dots(&sketch, rect) } else { sketch.fill(Path(rect), with: fill(kind)) }
     }
 
     /// The parts drawn hatched: what coreslot reserves beyond use.

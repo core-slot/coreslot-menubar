@@ -15,6 +15,12 @@ menu bar and shows:
 - other machines, read over `ssh`;
 - the last minutes to hours as a timeline.
 
+The memory bar counts RAM. Outside coreslot it names the RAM macOS's compressor occupies, dotted;
+open, the outside block gives each app a bar of its memory in RAM and its compressed memory, the
+figure Activity Monitor's Compressed Memory column shows. That figure includes what of it is in
+swap, as macOS does not say per app what is in RAM and what is on disk; swap itself is a line
+under the bar.
+
 From the popover it can withdraw, reorder, start now, mark and stop jobs, set a running job's
 reserve, switch the watchdog, and quit an app outside coreslot, each through coreslot's own
 commands, and the same on another machine. Withdrawing, stopping and quitting always ask first.

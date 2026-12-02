@@ -4,6 +4,22 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- The memory bar's compressor zone is dotted, darker than outside's plain rest, and has a legend
+  item after outside's: "of it compressed 21.5 GiB, holding 48.6 GiB". A click on it opens the
+  outside block, as outside's item does.
+- The swap line says what swap is: "Swap: 20.1 GiB on disk, compressed memory that did not fit in
+  RAM".
+- Each row of the outside block, and the person's other processes, has a two-tone bar: its memory
+  in RAM in its zone's hue, then its compressed memory dotted, all rows on one scale. An app's
+  compressed figure is now the one Activity Monitor's Compressed Memory column shows, read per
+  process for the person's own processes, instead of its footprint less its RAM, which counted
+  graphics memory as compressed. It includes what of it is in swap: macOS does not say per app
+  what is in the compressor's RAM and what is on disk.
+
 ## v0.2.0 (2026-12-01)
 
 ### Added
