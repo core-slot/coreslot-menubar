@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- The bar's outside part ends its five largest with Other, in a plum hue of its own: the apps past
+  the five, your other processes when they are not among them, and system and other users. In the
+  outside block, Other is one row with its size and bar; open, it lists its apps, with Quit, your
+  other processes and system and other users.
+- A bar part's name and size show under the bar as soon as the pointer is on it, and stay until it
+  leaves; every part has one, the free and reserve parts their legend item's words.
+- Free for new commands is light green and the reserve a darker grey, no longer two near-identical
+  greys. Holding the mouse down on either legend item lights its part of the bar.
+
 ## v0.2.1 (2026-12-02)
 
 ### Changed
