@@ -183,3 +183,4 @@ keychain stops it before anything is signed, with one sentence asking for the un
 pushes nothing and publishes nothing: pushing the tag, the GitHub release with the zip and the
 cask's new `version` and `sha256` in
 [core-slot/homebrew-tap](https://github.com/core-slot/homebrew-tap) are separate steps.
+
