@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.2.2 (2026-12-02)
+
+### Fixed
+
+- The popover no longer turns see-through while the pointer is on the memory bar. The label under
+  the bar was drawn on a material, which made the menu bar window's glass clear; it is opaque now.
+
+### Changed
+
+- Compressed memory is hatched instead of dotted, on the bar, its legend item and the outside
+  rows: grey strokes falling left to right, apart from coreslot's reserve, whose strokes rise in its
+  own colour.
+
 ## v0.2.1 (2026-12-02)
 
 ### Added

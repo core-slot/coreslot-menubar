@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import CoreslotMenubar
 
@@ -61,5 +62,23 @@ import Testing
             #expect(hues.count == n && Set(hues.map(\.light)).count == n && Set(hues.map(\.dark)).count == n)
         }
         #expect(Set(outside.map(\.light)).isDisjoint(with: docker.map(\.light)) && Set(outside.map(\.dark)).isDisjoint(with: docker.map(\.dark)))
+    }
+}
+
+@Suite struct WindowBackgroundTests {
+    // In 0.2.1 the bar's label had a `.regularMaterial` background, and while it showed, the menu
+    // bar extra's whole window turned see-through. No view of the app draws on a material.
+    // Mutation: put back `.background(.regularMaterial, …)` on the label; red.
+    @Test func noViewDrawsOnAMaterial() throws {
+        let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources/CoreslotMenubar")
+        let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }
+            .filter { $0.pathExtension == "swift" })
+        #expect(files.count > 10)
+        let materials = ["ultraThinMaterial", "thinMaterial", "regularMaterial", "thickMaterial", "ultraThickMaterial", "barMaterial", "Material."]
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for m in materials { #expect(!text.contains(m), "\(file.lastPathComponent) uses \(m)") }
+        }
     }
 }
