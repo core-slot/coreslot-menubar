@@ -160,12 +160,12 @@ enum Present {
         .init(name: "bar-byjob", fixture: "v2-busy", docker: { _ in }, byJob: true),
         outside("outside", open: false),
         outside("outside-open", open: true),
-        // Other open: the apps past the five largest, with Quit, and system and other users.
+        // Other open: the apps past the largest, with Quit, and system and other users.
         outside("outside-other", open: true, otherOpen: true),
         // The pointer on the bar's second part, its text under the bar; the reserve's item held down.
         { var v = outside("bar-hover", open: false); v.pointsAt = 1; return v }(),
         .init(name: "bar-pressed", fixture: "v2-busy", presses: .reserve),
-        // Lint short while the five come to more than the outside part: they are scaled to fit.
+        // Lint short while the largest come to more than the outside part: they are scaled to fit.
         outside("outside-short", open: false, headroomMiB: 20000),
         // A 48 GiB Mac, the holds at three quarters, outside 27.4 GiB; two browsers mostly
         // compressed or in swap, the compressor holding 35.2 GiB in 14 GiB of RAM, 15 GiB in swap.

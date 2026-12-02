@@ -9,10 +9,10 @@ enum Palette {
     static let jobColors: [Color] = [.blue, .purple, .pink, .yellow]
     /// coreslot's own, and its reserve's while there is room for it.
     static let coreslot = Color.indigo
-    /// Every zone's, hatched: outside's five largest, then Other's grey; Docker's take the same,
-    /// in the same order, as the two blocks sit apart on the bar.
-    static let zoneColors: [Color] = [.cyan, .mint, .green, .orange, .brown, .gray]
-    static let otherIndex = 5
+    /// Every zone's, hatched: outside's `Zone.named` largest, then Other's grey; Docker's take the
+    /// same, in the same order, as the two blocks sit apart on the bar. Orange is the shortfall's alone.
+    static let zoneColors: [Color] = [.cyan, .mint, .green, .brown, .gray]
+    static let otherIndex = 4
     /// The containers on Docker's own bar; the VM itself is Other's grey there and on the main bar.
     static let docker = Color.teal
     /// Outside coreslot in the timeline's chart.

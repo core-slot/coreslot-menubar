@@ -10,10 +10,10 @@ All notable changes to this project are recorded here. The format follows
 
 - Apple's system colours only, split in two. The jobs have blue, purple, pink and yellow, solid,
   and nothing else in the app uses them. Everything else on the bar is hatched with one hatching,
-  strokes rising left to right: outside coreslot's five largest apps in cyan, mint, green, orange
-  and brown, Other in grey, Docker's zones in the same colours and its VM in grey, compressed
-  memory in a darker grey (lighter in the dark), and what coreslot and the jobs reserve beyond use
-  as before. Compressed memory's falling strokes are gone. Free memory and the reserve stay plain.
+  strokes rising left to right: outside coreslot's four largest apps in cyan, mint, green and
+  brown, Other in grey, Docker's four largest containers in the same colours and its VM in grey,
+  compressed memory in a darker grey (lighter in the dark), and what coreslot and the jobs reserve
+  beyond use as before. Compressed memory's falling strokes are gone. Free memory and the reserve stay plain.
 - The timeline's "Why they wait" strip is hatched as all waiting is, and its reasons, the waiting
   chips and the badges take colours no job has: cyan for waiting in line, red for memory
   pressure, brown for a restart, green for memory outside coreslot growing. The "stopped" badge
@@ -21,6 +21,9 @@ All notable changes to this project are recorded here. The format follows
 - A job takes the next colour in turn that no running or waiting job shows, when it first
   appears and again when it starts anew to find its colour taken; its earlier runs on the
   timeline take the new colour. Up to four jobs at once never share one.
+- Outside coreslot names its four largest apps, not five; the rest is Other. Docker's bar names
+  its four largest containers; a fifth is drawn with the VM itself. Orange is the shortfall's colour
+  alone.
 - A closed block's parts on the bar are no longer faded: they are hatched as when it is open.
 
 ## v0.2.2 (2026-12-02)

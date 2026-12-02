@@ -109,7 +109,7 @@ struct OutsideSection: View {
     }
 }
 
-/// The outside block's list: the five largest, against the next job's shortfall, with Quit
+/// The outside block's list: the largest, against the next job's shortfall, with Quit
 /// behind a confirmation; then Other, which opens to what is past them; the compressor.
 struct OutsideListView: View {
     let store: Store
@@ -140,8 +140,8 @@ struct OutsideListView: View {
                                    tone: tone(row.ramMiB, row.compressedMiB), offer: store.quitting.offer(row.app, now: store.now),
                                    quit: { dismiss(); store.askToQuit(row) }, forceQuit: { dismiss(); store.askToForceQuit(row) })
                 }
-                ForEach(list.rows.filter { list.inFive($0.app.processIdentifier) }, id: \.app.processIdentifier) { row($0, zone($0.app.processIdentifier)) }
-                if list.inFive(nil) { YoursView(list: list, zone: zone(nil), tone: tone(list.yours.ramMiB, list.yours.compressedMiB), open: $yoursOpen) }
+                ForEach(list.rows.filter { list.inTop($0.app.processIdentifier) }, id: \.app.processIdentifier) { row($0, zone($0.app.processIdentifier)) }
+                if list.inTop(nil) { YoursView(list: list, zone: zone(nil), tone: tone(list.yours.ramMiB, list.yours.compressedMiB), open: $yoursOpen) }
                 if let other = list.other(outsideMiB: outsideMiB) {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { otherOpen.toggle() } } label: {
                         HStack(spacing: 6) {

@@ -157,7 +157,7 @@ private let dockerProcesses = [
 }
 
 @Suite struct OutsideZoneTests {
-    /// Five apps and the person's other processes (700), all in RAM; Music, the sixth, is in the rest.
+    /// Five apps and the person's other processes (700), all in RAM; Notes and Music, past the four largest, are Other's.
     private func list() throws -> OutsideList {
         try scan([p(100, 1, 7, 3000, ram: 3000), p(200, 1, 8, 1100, ram: 1100), p(300, 1, 9, 500, ram: 500), p(400, 1, 10, 300, ram: 300),
                   p(500, 1, 11, 200, ram: 200), p(900, 1, 12, 700, "node", ram: 700)],
@@ -166,8 +166,8 @@ private let dockerProcesses = [
 
     /// The reference Mac: outside 39.4 GiB; the compressor occupies 21.5 GiB of RAM holding
     /// 48.6 GiB; 20.1 GiB in swap. Safari 22.5 GiB with 4.1 in RAM and 18.4 compressed in two
-    /// processes, Chrome 21.0 with 8.7 and 12.3; the five largest in RAM (18 707 MiB) and the
-    /// compressor come to 40 723, more than the part.
+    /// processes, Chrome 21.0 with 8.7 and 12.3; the four largest in RAM (17 607 MiB) and the
+    /// compressor come to 39 623, 723 less than the part. In a 39 000 MiB part they come to more.
     private let segment: Int64 = 40346
     private let reference = SystemMemory(compressor: .init(occupiedMiB: 22016, storedMiB: 49766), swapMiB: 20582)
     private func compressed(_ system: SystemMemory? = nil) throws -> OutsideList {
@@ -179,54 +179,55 @@ private let dockerProcesses = [
 
     // Mutation: zones in the scan's order, the person's other processes last; red.
     // Mutation: the leftover as a plain rest, not Other; red.
-    @Test func theFiveLargestFirstThenOtherFillThePart() throws {
+    // Mutation: five named zones again (`Zone.named = 5`); Notes is named, red.
+    @Test func theFourLargestFirstThenOtherFillThePart() throws {
         let z = try list().zones(outsideMiB: 7000)
-        #expect(z.zones.map(\.name) == ["Browser", "Code Editor", "Your other processes", "Chat", "Notes", "Other"])
-        #expect(z.zones.map(\.mib) == [3000, 1100, 700, 500, 300, 1400] && z.zones.map(\.pid) == [100, 200, nil, 300, 400, nil])
-        #expect(z.zones.map(\.other) == [false, false, false, false, false, true] && z.restMiB == 0 && z.zones[0].hover == "Browser: 2.9 GiB in RAM")
+        #expect(z.zones.map(\.name) == ["Browser", "Code Editor", "Your other processes", "Chat", "Other"])
+        #expect(z.zones.map(\.mib) == [3000, 1100, 700, 500, 1700] && z.zones.map(\.pid) == [100, 200, nil, 300, nil])
+        #expect(z.zones.map(\.other) == [false, false, false, false, true] && z.restMiB == 0 && z.zones[0].hover == "Browser: 2.9 GiB in RAM")
         // No compressor was read: the 1.2 GiB past the apps holds its RAM, and Other says so.
-        #expect(z.zones.last?.hover == "Other: about 1.4 GiB in RAM: 1 more app and system, other users and the compressor")
+        #expect(z.zones.last?.hover == "Other: about 1.7 GiB in RAM: 2 more apps and system, other users and the compressor")
     }
 
-    // Mail is sixth by RAM: it is Other's, with system and other users once the compressor is read.
-    // Mutation: Other from the rows past five by footprint; Mail stays among them, red.
+    // Chat and Mail are fifth and sixth by RAM: they are Other's, with system and other users once the compressor is read.
+    // Mutation: Other from the rows past four by footprint; Chat stays among them, red.
     // Mutation: leave system and other users out of Other; red at 50000.
-    // Mutation: put the person's other processes in Other whether or not they are among the five; red.
+    // Mutation: put the person's other processes in Other whether or not they are among the four; red.
     // Mutation: leave the system's part out of Other while the compressor is unread (the 0.2.1 review's P2); red.
     // Mutation: call it "System and other users" while it holds the compressor's RAM; red.
-    @Test func otherHoldsWhatIsPastTheFive() throws {
+    @Test func otherHoldsWhatIsPastTheFour() throws {
         let c = try compressed()
-        #expect(c.inFive(nil) && c.inFive(400) && !c.inFive(500))
+        #expect(c.inTop(nil) && c.inTop(300) && !c.inTop(400))
         let small = try #require(c.other(outsideMiB: segment))
-        #expect(small.rows.map(\.name) == ["Mail"] && !small.yours && small.systemMiB == 0 && small.systemName == "System and other users")
-        #expect(small.mib == 900 && small.ramMiB == 700 && small.detail == "in RAM 0.7")
+        #expect(small.rows.map(\.name) == ["Chat", "Mail"] && !small.yours && small.systemMiB == 0 && small.systemName == "System and other users")
+        #expect(small.mib == 2400 && small.ramMiB == 1800 && small.detail == "in RAM 1.8")
         let wide = try #require(c.other(outsideMiB: 50000))
-        #expect(wide.systemMiB == 8577 && wide.mib == 900 + 8577 && wide.ramMiB == 700 + 8577)
-        #expect(wide.parts == "1 more app and system and other users")
-        // Five apps above the person's other processes: they are Other's, with their compressed memory.
+        #expect(wide.systemMiB == 8577 && wide.mib == 2400 + 8577 && wide.ramMiB == 1800 + 8577)
+        #expect(wide.parts == "2 more apps and system and other users")
+        // Four apps above the person's other processes: they are Other's, with their compressed memory.
         let past = try scan([p(100, 1, 7, 900, ram: 900), p(200, 1, 8, 800, ram: 800), p(300, 1, 9, 700, ram: 700), p(400, 1, 10, 600, ram: 600),
-                             p(500, 1, 11, 500, ram: 500), p(900, 1, 12, 300, "node", ram: 200, cmp: 100)],
-                            [App(100, "A"), App(200, "B"), App(300, "C"), App(400, "D"), App(500, "E")])
-        let other = try #require(past.other(outsideMiB: 4000))
+                             p(900, 1, 12, 300, "node", ram: 200, cmp: 100)],
+                            [App(100, "A"), App(200, "B"), App(300, "C"), App(400, "D")])
+        let other = try #require(past.other(outsideMiB: 3500))
         #expect(other.rows.isEmpty && other.yours && other.systemMiB == 300 && other.compressedMiB == 100)
         #expect(other.parts == "your other processes and system, other users and the compressor")
         // No compressor reading (`SystemMemory()`): the system's part is counted with its RAM in it, and named so.
         let unread = try #require(try list().other(outsideMiB: 7000))
-        #expect(unread.systemMiB == 1200 && unread.ramMiB == 1400 && unread.mib == 1400 && unread.systemName == "System, other users and the compressor")
+        #expect(unread.systemMiB == 1200 && unread.ramMiB == 1700 && unread.mib == 1700 && unread.systemName == "System, other users and the compressor")
     }
 
-    // Mutation: draw the five unscaled; they and the compressor run 377 MiB past the part, red.
+    // Mutation: draw the four unscaled; they and the compressor run 623 MiB past a 39 000 MiB part, red.
     // Mutation: no zones when they come to more than the part (the plain grey of before); red.
     // Mutation: the drawn figure in a scaled zone's hover; 8.5 for Chrome's 8.7, red.
-    @Test func theZonesFitThePartByScalingTheFive() throws {
-        let z = try compressed().zones(outsideMiB: segment)
-        #expect(z.zones.map(\.name) == ["Chrome", "Safari", "Code Editor", "Your other processes", "Chat", "compressed memory"])
-        #expect(z.zones.map(\.mib) == [8729, 4113, 2939, 1469, 1077, 22016] && z.restMiB == 3)
-        #expect(z.zones.reduce(0) { $0 + $1.mib } + z.restMiB == segment)
+    @Test func theZonesFitThePartByScalingTheFour() throws {
+        let z = try compressed().zones(outsideMiB: 39000)
+        #expect(z.zones.map(\.name) == ["Chrome", "Safari", "Code Editor", "Your other processes", "compressed memory"])
+        #expect(z.zones.map(\.mib) == [8593, 4049, 2893, 1446, 22016] && z.restMiB == 3)
+        #expect(z.zones.reduce(0) { $0 + $1.mib } + z.restMiB == 39000)
         #expect(z.zones.first?.hover == "Chrome: 8.7 GiB in RAM\ndrawn scaled to fit the bar")
         // Unscaled where they fit, and not "about".
         let wide = try compressed().zones(outsideMiB: 50000)
-        #expect(wide.zones.prefix(5).map(\.mib) == [8909, 4198, 3000, 1500, 1100] && wide.zones[1].hover == "Safari: 4.1 GiB in RAM")
+        #expect(wide.zones.prefix(4).map(\.mib) == [8909, 4198, 3000, 1500] && wide.zones[1].hover == "Safari: 4.1 GiB in RAM")
         // The compressor alone past the part: it fills it, and no app zone is drawn.
         #expect(try compressed().zones(outsideMiB: 20000).zones.map(\.mib) == [20000])
     }
@@ -281,8 +282,8 @@ private let dockerProcesses = [
         let yoursLargest = try scan([p(100, 1, 7, 1000, ram: 1000), p(900, 1, 12, 2000, "node", ram: 1500, cmp: 500)], [App(100, "Browser")])
         #expect(yoursLargest.twoTone(ramMiB: 1000, compressedMiB: 0, outsideMiB: 2500) == .init(ram: 0.5, compressed: 0))
         #expect(try scan([], []).twoTone(ramMiB: 0, compressedMiB: 0, outsideMiB: 0) == .init(ram: 0, compressed: 0))
-        // Other, with 37.7 GiB of system and other users, is the largest at 80000.
-        #expect(list.twoTone(ramMiB: 4198, compressedMiB: 18842, outsideMiB: 80000) == .init(ram: 4198.0 / 39277, compressed: 18842.0 / 39277))
+        // Other, with 37.7 GiB of system and other users and Chat and Mail, is the largest at 80000.
+        #expect(list.twoTone(ramMiB: 4198, compressedMiB: 18842, outsideMiB: 80000) == .init(ram: 4198.0 / 40377, compressed: 18842.0 / 40377))
     }
 
     // Mutation: the item whether or not the bar draws the compressor; red without one.

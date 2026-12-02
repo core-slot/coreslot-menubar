@@ -49,6 +49,7 @@ import Testing
     // Mutation: give the jobs green, outside's third; red. Mutation: give them teal, cyan's twin; red.
     // Mutation: one colour for two zones; red. Mutation: a reason, chip or badge tone back to blue
     // (`case .cyan: .blue`); red. Mutation: the header's tight dot back to yellow; red.
+    // Mutation: orange back among the zones, the shortfall's colour; red.
     @MainActor @Test func noJobColourOrItsTwinColoursAnythingElse() {
         let twins: [Color: Color] = [.pink: .red, .red: .pink, .cyan: .teal, .teal: .cyan]
         let jobs = Set(Palette.jobColors + Palette.jobColors.compactMap { twins[$0] })
@@ -56,7 +57,8 @@ import Testing
         // Red, pink's twin, is kept where it means danger: a reason, a badge, the header's dot; never on the bar.
         let tones = ReasonTone.allCases.map(toneColor) + [PopoverModel.Tone.calm, .tight, .critical, .unknown].map(HeaderView.dot)
         #expect(Palette.jobColors.count == 4 && Set(Palette.jobColors).count == 4)
-        #expect(Palette.zoneColors.count == 6 && Set(Palette.zoneColors).count == 6 && Palette.zoneColors[Palette.otherIndex] == .gray)
+        #expect(Palette.zoneColors.count == 5 && Set(Palette.zoneColors).count == 5 && Palette.zoneColors[Palette.otherIndex] == .gray)
+        #expect(Palette.zoneColors.count == Zone.named + 1 && !Palette.zoneColors.contains(.orange))
         #expect(jobs.isDisjoint(with: bar) && jobs.subtracting([.red]).isDisjoint(with: tones))
     }
 
