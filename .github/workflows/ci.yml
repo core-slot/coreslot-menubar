@@ -42,7 +42,7 @@ jobs:
           build=true
           if [ "$EVENT" = pull_request ]; then
             build=false
-            files="$(git diff --name-only HEAD^1 HEAD)"
+            files="$(git diff --no-renames --name-only HEAD^1 HEAD)"
             while IFS= read -r f; do
               case "$f" in
                 # Documents and templates: nothing the build reads.
