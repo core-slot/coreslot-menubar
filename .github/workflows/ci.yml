@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A manual run builds and tests whatever changed.
+  workflow_dispatch:
 
 permissions: {}
 
@@ -13,8 +15,52 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Whether a pull request touches anything the build checks, so that a change to the documents
+  # alone does not wait for a macOS runner. A push to main and a manual run always build. The build
+  # is skipped at job level, never by a path filter on the workflow: a skipped job still reports its
+  # required check under its own name, a workflow that never starts reports none. If this job fails,
+  # its output is empty and the build runs.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.areas.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          # The pull request's merge commit and its first parent, the base it merges into.
+          fetch-depth: 2
+      - name: The areas the change touches
+        id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          build=true
+          if [ "$EVENT" = pull_request ]; then
+            build=false
+            files="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+            while IFS= read -r f; do
+              case "$f" in
+                # Documents and templates: nothing the build reads.
+                "" | *.md | LICENSE | .github/ISSUE_TEMPLATE/*) ;;
+                # The sources, the tests, the package, the resources, the scripts, the workflows and
+                # anything not listed above.
+                *) build=true ;;
+              esac
+            done <<<"$files"
+            printf 'changed:\n%s\n' "$files"
+          fi
+          echo "build=$build"
+          echo "build=$build" >>"$GITHUB_OUTPUT"
+
   build-and-test:
     runs-on: macos-26
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     timeout-minutes: 30
     permissions:
       contents: read
