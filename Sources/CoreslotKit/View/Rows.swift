@@ -37,7 +37,7 @@ package struct Badges: Sendable, Equatable {
         let stopped = h.stops == 1 ? "stopped once" : h.stops == 2 ? "stopped twice" : "stopped \(h.stops) times"
         all = [
             !watch.nextVictim.isEmpty && h.name == watch.nextVictim ? Badge(text: "next to stop", tone: .red, hover: nil) : nil,
-            h.stops > 0 ? Badge(text: stopped, tone: .orange, hover: "a reserve set by hand ends with a stop") : nil,
+            h.stops > 0 ? Badge(text: stopped, tone: .gray, hover: "a reserve set by hand ends with a stop") : nil,
             h.quiet ? Badge(text: "quiet", tone: .mint, hover: nil) : nil,
             h.noStop ? Badge(text: "do not stop", tone: .gray, hover: nil) : nil,
             h.forced ? Badge(text: "started now", tone: .cyan, hover: nil) : nil,

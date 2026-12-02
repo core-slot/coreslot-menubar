@@ -448,4 +448,17 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         c.see(["b", "c"], live: ["b", "c"], palette: 4, at: t)
         #expect(c["c"] == 2)
     }
+
+    // A reading that failed (no document) says nothing of what is live: no job is taken to have
+    // stopped and come back. Mutation: read nil as nothing live (`live ?? []`); e changes colour, red.
+    @Test func aFailedReadingRepaintsNoLiveJob() {
+        var c = LabelColors()
+        let t = Date(timeIntervalSince1970: 0)
+        c.see(["a", "b", "c", "d", "e"], live: ["a", "b", "c", "d", "e"], palette: 4, at: t)
+        c.see(["a", "c", "d", "e"], live: ["a", "c", "d", "e"], palette: 4, at: t)
+        #expect(c["a"] == 0 && c["e"] == 4)
+        c.see([], live: nil, palette: 4, at: t)
+        c.see(["a", "c", "d", "e"], live: ["a", "c", "d", "e"], palette: 4, at: t)
+        #expect(c["a"] == 0 && c["c"] == 2 && c["d"] == 3 && c["e"] == 4)
+    }
 }

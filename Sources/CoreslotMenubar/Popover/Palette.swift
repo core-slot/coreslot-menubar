@@ -10,7 +10,8 @@ enum Palette {
     /// coreslot's own, and its reserve's while there is room for it.
     static let coreslot = Color.indigo
     /// Every zone's, hatched: outside's `Zone.named` largest, then Other's grey; Docker's take the
-    /// same, in the same order, as the two blocks sit apart on the bar. Orange is the shortfall's alone.
+    /// same, in the same order, as the two blocks sit apart on the bar. Orange means memory is short
+    /// or tight; no app, zone or job uses it.
     static let zoneColors: [Color] = [.cyan, .mint, .green, .brown, .gray]
     static let otherIndex = 4
     /// The containers on Docker's own bar; the VM itself is Other's grey there and on the main bar.

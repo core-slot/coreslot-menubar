@@ -17,13 +17,13 @@ All notable changes to this project are recorded here. The format follows
 - The timeline's "Why they wait" strip is hatched as all waiting is, and its reasons, the waiting
   chips and the badges take colours no job has: cyan for waiting in line, red for memory
   pressure, brown for a restart, green for memory outside coreslot growing. The "stopped" badge
-  is orange and "started now" cyan; the header's "tight" dot is orange.
+  is grey and "started now" cyan; the header's "tight" dot is orange.
 - A job takes the next colour in turn that no running or waiting job shows, when it first
   appears and again when it starts anew to find its colour taken; its earlier runs on the
   timeline take the new colour. Up to four jobs at once never share one.
 - Outside coreslot names its four largest apps, not five; the rest is Other. Docker's bar names
-  its four largest containers; a fifth is drawn with the VM itself. Orange is the shortfall's colour
-  alone.
+  its four largest containers; a fifth is drawn with the VM itself. Orange means memory is short
+  or tight; no app, zone or job uses it.
 - A closed block's parts on the bar are no longer faded: they are hatched as when it is open.
 
 ## v0.2.2 (2026-12-02)

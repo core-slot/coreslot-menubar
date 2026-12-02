@@ -18,9 +18,11 @@ package struct LabelColors: Sendable {
     /// The labels known, in colour order.
     package var labels: [String] { colors.sorted { $0.value.index < $1.value.index }.map(\.key) }
 
-    /// The labels of one reading, seen at `now`, of which `live` are running or waiting, with
-    /// `palette` colours in turn; then those unseen for `forgetS` go.
-    package mutating func see(_ labels: [String], live: Set<String> = [], palette: Int = 1, at now: Date) {
+    /// The labels of one reading, seen at `now`, of which `live` are running or waiting (nil when
+    /// the document could not be read: those live before stay so), with `palette` colours in turn;
+    /// then those unseen for `forgetS` go.
+    package mutating func see(_ labels: [String], live: Set<String>? = [], palette: Int = 1, at now: Date) {
+        let live = live ?? self.live
         let n = max(1, palette)
         // Those live before keep their colours; the rest take theirs around them.
         var shown = Set(live.intersection(self.live).compactMap { colors[$0].map { $0.index % n } })
