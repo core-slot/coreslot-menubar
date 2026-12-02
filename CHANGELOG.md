@@ -17,6 +17,7 @@ All notable changes to this project are recorded here. The format follows
 - Another machine's detail has its own outside block: its apps, Other and your other processes,
   read with `ps` over `ssh` once a minute while that machine is shown. `ps` gives what is in RAM
   only, so there is no compressed memory or compressor zone there, and nothing quits from here.
+- Settings show this app's version, and the Homebrew command that updates it with a Copy button.
 - Free for new commands is light green and the reserve a darker grey, no longer two near-identical
   greys. Holding the mouse down on either legend item lights its part of the bar.
 
