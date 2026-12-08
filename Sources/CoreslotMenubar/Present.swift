@@ -193,7 +193,16 @@ enum Present {
                          "reason": "a round can stop no running command: each is the oldest, still learning, never stopped or marked do-not-stop"]) { $1 }
             }
         }),
+        // Light, and 4 GiB more kept free: here, and on each machine of the list.
+        .init(name: "memory-level", fixture: "v2-busy", change: lightPlus4),
+        .init(name: "memory-level-machines", fixture: "v2-busy", change: lightPlus4, hosts: ["build-host", "test-host", "lab-host"]),
     ]
+
+    /// As coreslot reports it on 48 GiB: 12 + 4 + 1 GiB kept free, the headroom 9 GiB larger, so the room stays 4.6 GiB.
+    private static let lightPlus4: @Sendable (inout [String: Any]) -> Void = {
+        $0["settings"] = ["level": "light", "level_source": "override", "share_mib": 12288, "reserve_extra_mib": 4096, "reserve_source": "override"]
+        edit(&$0, "mem") { $0.merge(["reserve_mib": 17408, "headroom_mib": 25216]) { $1 } }
+    }
 
     /// The confirmations and a refusal, over the queue fixture. An alert draws only while it runs
     /// modally, so one may be named per launch, and it is shown after every other window.

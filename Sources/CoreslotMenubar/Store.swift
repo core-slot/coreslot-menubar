@@ -81,6 +81,8 @@ final class Store {
     var drag: (id: String, gap: Int?, start: Bool)?
     /// The watchdog's mode asked for, until a reading follows the call.
     var watchAsked: WatchAsk?
+    /// The memory level or extra asked for, until a reading follows the call.
+    var memoryAsked: MemoryAsk?
     /// Chosen in Settings, off by default: the count of waiting jobs beside the glyph.
     var showsWaitingCount: Bool {
         didSet { defaults?.set(showsWaitingCount, forKey: Self.countKey) }
@@ -170,7 +172,7 @@ final class Store {
         (docker, dockerAt, dockerSource) = (nil, nil, nil)
         (lastSample, holdLiveSince) = (nil, nil)
         // An action in flight finishes into nothing: what it left pending goes with it.
-        (reserves, editing, moving, starting, drag, watchAsked) = ([:], nil, nil, [], nil, nil)
+        (reserves, editing, moving, starting, drag, watchAsked, memoryAsked) = ([:], nil, nil, [], nil, nil, nil)
         transitions.restarted()
         start()
     }

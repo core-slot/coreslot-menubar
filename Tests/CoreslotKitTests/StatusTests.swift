@@ -93,6 +93,18 @@ enum Fixture {
         #expect(decoded.holds.count == 2 && decoded.tickets.count == 2)
     }
 
+    // Mutation: decode `level` strictly (`try c.decode(MemoryLevel.self, …)`); "huge" fails the
+    // whole document, red. Mutation: read `share_mib` from `reserve_extra_mib`; red.
+    @Test func theSettingsObjectAndItsAbsence() throws {
+        let settings: [String: Any] = ["level": "light", "level_source": "override", "share_mib": 8192, "reserve_extra_mib": 4096, "reserve_source": "config"]
+        let set = try StatusDocument.decode(Fixture.data("status-v2-busy.json") { $0["settings"] = settings })
+        #expect(set.settings == StatusDocument.Settings(level: .light, shareMiB: 8192, reserveExtraMiB: 4096))
+        #expect(try StatusDocument.decode(Fixture.data("status-v2-busy.json")).settings == nil)
+        #expect(try StatusDocument.decode(Fixture.data("status-v2-busy.json") { $0["settings"] = NSNull() }).settings == nil)
+        let huge = try StatusDocument.decode(Fixture.data("status-v2-busy.json") { $0["settings"] = settings.merging(["level": "huge"]) { $1 } })
+        #expect(huge.settings == nil && huge.holds.count == set.holds.count && huge.mem == set.mem)
+    }
+
     // Mutation: decode `cancel_requests` with `decode`, so it is required again; red.
     @Test func theKeysTheAppDoesNotNeedMayBeAbsent() throws {
         let absent = ["state_dir_exists", "format", "format_present", "gen", "reconciled_ns", "section", "dead_holds", "cancel_requests", "ignored", "observed_s"]

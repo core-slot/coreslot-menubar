@@ -24,6 +24,9 @@ package struct StatusDocument: Decodable, Sendable, Equatable {
     package let head: String?
     /// Pending `coreslot start` requests; none when absent.
     package let startRequests: [StartRequest]
+    /// The memory level and the extra kept free; nil from a coreslot without `coreslot memory`,
+    /// and when the object is null or not one this app can read.
+    package let settings: Settings?
 
     enum CodingKeys: String, CodingKey {
         case schema
@@ -35,6 +38,16 @@ package struct StatusDocument: Decodable, Sendable, Equatable {
         case cancelRequests = "cancel_requests"
         case head
         case startRequests = "start_requests"
+        case settings
+    }
+
+    package struct Settings: Decodable, Sendable, Equatable {
+        package let level: MemoryLevel
+        /// The level's share of the machine, and the extra on top, in MiB.
+        package let shareMiB: Int64
+        package let reserveExtraMiB: Int64
+
+        enum CodingKeys: String, CodingKey { case level, shareMiB = "share_mib", reserveExtraMiB = "reserve_extra_mib" }
     }
 
     package struct StartRequest: Decodable, Sendable, Equatable {
@@ -225,6 +238,8 @@ package struct StatusDocument: Decodable, Sendable, Equatable {
         cancelRequests = try c.decodeIfPresent([String].self, forKey: .cancelRequests) ?? []
         head = try c.decodeIfPresent(String.self, forKey: .head)
         startRequests = try c.decodeIfPresent([StartRequest].self, forKey: .startRequests) ?? []
+        // A level this app does not know is no setting, never a document it cannot read.
+        settings = (try? c.decodeIfPresent(Settings.self, forKey: .settings)) ?? nil
     }
 
     package static func decode(_ data: Data) throws -> StatusDocument { try JSONDecoder().decode(StatusDocument.self, from: data) }
@@ -233,4 +248,12 @@ package struct StatusDocument: Decodable, Sendable, Equatable {
 extension KeyedDecodingContainer {
     /// A boolean that is false when absent, as every mark and flag added since 0.8.0 is.
     func flag(_ key: Key) throws -> Bool { try decodeIfPresent(Bool.self, forKey: key) ?? false }
+}
+
+extension StatusDocument.Settings {
+    package init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        level = try c.decode(MemoryLevel.self, forKey: .level)
+        (shareMiB, reserveExtraMiB) = (try c.decode(.shareMiB, in: Clamp.amount), try c.decode(.reserveExtraMiB, in: Clamp.amount))
+    }
 }
