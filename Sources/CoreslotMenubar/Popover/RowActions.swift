@@ -138,6 +138,7 @@ extension Store {
     /// ticket left or its request goes unanswered.
     func settle(_ doc: StatusDocument?) {
         if watchAsked?.sent == true { watchAsked = nil }
+        if memoryAsked?.sent == true { memoryAsked = nil }
         guard let doc else { return }
         if moving?.sent == true || !doc.tickets.contains(where: { $0.id == moving?.id && $0.live }) { moving = nil }
         starting = starting.filter { id in

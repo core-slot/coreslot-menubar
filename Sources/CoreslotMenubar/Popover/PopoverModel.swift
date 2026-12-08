@@ -26,6 +26,8 @@ struct PopoverModel {
         /// "While check runs, no new job starts", under the Running heading.
         let quietLine: String?
         let watch: WatchLine
+        /// Nil from a coreslot without `coreslot memory`.
+        let memoryLevel: MemoryLevelLine?
     }
 
     let level: String?
@@ -289,7 +291,7 @@ extension Store {
             recordNote: remote == nil && off && !rows.isEmpty ? "coreslot's local record looks off, so no reasons or usual times are shown." : nil,
             strip: remote == nil ? strip(doc, recordOff: off) : RunStrip(startNS: 0, endNS: 1, nowNS: 0, rows: []), totals: totals,
             failure: (remote.map { $0.machine.note } ?? failure).flatMap { now < $0.until ? $0.text : nil },
-            quietLine: QuietLine.text(doc.holds), watch: watchLine(doc, remote))
+            quietLine: QuietLine.text(doc.holds), watch: watchLine(doc, remote), memoryLevel: memoryLevelLine(doc, remote))
     }
 
     private func memory(_ doc: StatusDocument, _ remote: Remote?) -> MemoryModel {

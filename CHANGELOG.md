@@ -4,6 +4,13 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- The memory level per machine, Max, Medium or Light, and the memory kept free on top, under the
+  watchdog's line, through `coreslot memory` (coreslot 0.16 or later; an older one shows neither).
+
 ## v0.2.3 (2026-12-02)
 
 ### Changed

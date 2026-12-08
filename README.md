@@ -27,6 +27,12 @@ From the popover it can withdraw, reorder, start now, mark and stop jobs, set a 
 reserve, switch the watchdog, and quit an app outside coreslot, each through coreslot's own
 commands, and the same on another machine. Withdrawing, stopping and quitting always ask first.
 
+Under the watchdog's line, each machine has its memory level, **Max · Medium · Light**, and
+**Keep free: N GiB**: they run `coreslot memory <level>` and `coreslot memory --reserve <size>`
+there, so that coreslot keeps 0, 10 or 25 % of the machine's memory and N GiB more free for you,
+on top of its 1 GiB margin. Neither stops a running job. A machine whose coreslot has no
+`coreslot memory` (before 0.16) shows neither.
+
 The app never writes into coreslot's state directory and opens no network connection of its own:
 it runs the `coreslot` binary it found and, for other machines, `/usr/bin/ssh`. Every number it
 shows is one coreslot reports, or is marked as a forecast, except what outside coreslot is made
