@@ -24,6 +24,7 @@ private final class Recorder: Sendable {
 @Suite struct CommandTests {
     // Mutation: send `--off` to mark on (`on ? ["--off"] : []`); the two mark rows swap, red.
     // Mutation: format a size in GiB (`"\(mib / 1024)G"`); 6144M reads 6G, red.
+    // Mutation: send a reserve of 0 as no size (`mib > 0 ? … : []`); the 0M row, red.
     @Test(arguments: [
         (CoreslotAction.cancel(idA), ["cancel", "\(idA)"]),
         (.move(idA, .first), ["move", "\(idA)", "--first"]), (.move(idA, .last), ["move", "\(idA)", "--last"]),
@@ -33,6 +34,8 @@ private final class Recorder: Sendable {
         (.mark(quiet: true, idA, on: true), ["quiet", "\(idA)"]), (.mark(quiet: true, idA, on: false), ["quiet", "\(idA)", "--off"]),
         (.mark(quiet: false, idA, on: true), ["no-stop", "\(idA)"]), (.mark(quiet: false, idA, on: false), ["no-stop", "\(idA)", "--off"]),
         (.trim(idA), ["trim", "\(idA)"]), (.trimTo(idA, mib: 6144), ["trim", "\(idA)", "--to", "6144M"]), (.stop(idA), ["stop", "\(idA)"]),
+        (.memory(.light), ["memory", "light"]), (.memory(.max), ["memory", "max"]),
+        (.reserve(mib: 4096), ["memory", "--reserve", "4096M"]), (.reserve(mib: 0), ["memory", "--reserve", "0M"]),
     ] as [(CoreslotAction, [String])])
     func everyActionsArguments(_ a: CoreslotAction, _ want: [String]) {
         #expect(a.argv == want)

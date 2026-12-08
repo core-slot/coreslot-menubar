@@ -16,6 +16,9 @@ package struct CoreslotID: Sendable, Hashable, CustomStringConvertible {
 /// Where `coreslot move` puts a ticket.
 package enum Place: Sendable { case first, last, before(CoreslotID), after(CoreslotID) }
 
+/// How much of a machine's memory coreslot keeps free for the person: none, 10 % or 25 %.
+package enum MemoryLevel: String, Sendable, CaseIterable, Decodable { case max, medium, light }
+
 /// A coreslot command the app runs, here or on another machine. Its arguments are fixed words,
 /// ids and sizes the kit formats; nothing else can be written into one.
 package enum CoreslotAction: Sendable {
@@ -23,6 +26,8 @@ package enum CoreslotAction: Sendable {
     /// `coreslot quiet` when `quiet`, else `coreslot no-stop`; `--off` when not `on`.
     case mark(quiet: Bool, CoreslotID, on: Bool)
     case trim(CoreslotID), trimTo(CoreslotID, mib: Int64), stop(CoreslotID)
+    /// `coreslot memory <level>`, and `coreslot memory --reserve <mib>M`, the memory kept free on top.
+    case memory(MemoryLevel), reserve(mib: Int64)
 
     /// The arguments after `coreslot`.
     package var argv: [String] {
@@ -38,6 +43,8 @@ package enum CoreslotAction: Sendable {
         case .trim(let id): ["trim", "\(id)"]
         case .trimTo(let id, let mib): ["trim", "\(id)", "--to", "\(mib)M"]
         case .stop(let id): ["stop", "\(id)"]
+        case .memory(let level): ["memory", level.rawValue]
+        case .reserve(let mib): ["memory", "--reserve", "\(mib)M"]
         }
     }
 }

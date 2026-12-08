@@ -80,6 +80,8 @@ extension CoreslotAction {
         case .mark: "Marking"
         case .trim, .trimTo: "Setting the reserve"
         case .stop: "Stopping"
+        case .memory: "Setting the memory level"
+        case .reserve: "Setting the memory kept free"
         }
     }
 
@@ -92,6 +94,8 @@ extension CoreslotAction {
         case .mark: "the mark"
         case .trim, .trimTo: "the reserve"
         case .stop: "the stop"
+        case .memory: "the memory level"
+        case .reserve: "the memory kept free"
         }
     }
 }
