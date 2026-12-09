@@ -179,15 +179,11 @@ struct TimelineStrip: View {
 
     private func draw(_ context: inout Sketcher, _ size: CGSize) {
         let px = { (t: Int64) in size.width * min(1, max(0, model.x(t))) }
-        for w in strip.waits {
-            Palette.hatch(&context, CGRect(x: px(w.fromNS), y: 0, width: px(w.toNS) - px(w.fromNS), height: size.height), .secondary)
-        }
-        let rects = strip.reasons.map { CGRect(x: px($0.fromNS), y: 0, width: max(1, px($0.toNS) - px($0.fromNS)), height: size.height) }
-        for (r, (rect, cut)) in zip(strip.reasons, zip(rects, Palette.parted(rects))) {
-            // Over the plain waiting hatch beneath, whose bands would show through.
-            context.fill(Path(rect), with: Color(nsColor: .windowBackgroundColor))
-            Palette.hatch(&context, cut, reasonColor(Store.reasonKey(r.reason)))
-        }
+        // Each wait hatched where no reason covers it, each reason in its colour, parted by clear gaps.
+        let reasons = strip.reasons.map { (CGRect(x: px($0.fromNS), y: 0, width: max(1, px($0.toNS) - px($0.fromNS)), height: size.height), reasonColor(Store.reasonKey($0.reason))) }
+        let waits = strip.waits.flatMap { w in Palette.minus(CGRect(x: px(w.fromNS), y: 0, width: px(w.toNS) - px(w.fromNS), height: size.height), reasons.map(\.0)).map { ($0, Color.secondary) } }
+        let pieces = (waits + reasons).sorted { $0.0.minX < $1.0.minX }
+        for (cut, (_, color)) in zip(Palette.parted(pieces.map(\.0)), pieces) { Palette.hatch(&context, cut, color) }
         nowLine(&context, size, at: model.x(model.nowNS))
     }
 }

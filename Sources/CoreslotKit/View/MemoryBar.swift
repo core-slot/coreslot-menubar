@@ -58,7 +58,7 @@ package struct MemoryBar: Sendable, Equatable {
     }
 
     package struct LegendItem: Sendable, Equatable {
-        package enum Kind: Sendable, Equatable { case outside, docker, coreslot, room }
+        package enum Kind: Sendable, Equatable { case outside, docker, coreslot, reserved, room }
         package let kind: Kind
         package let text: String
     }
@@ -126,19 +126,18 @@ package struct MemoryBar: Sendable, Equatable {
 
     private func mib(_ kind: Kind) -> Int64 { segments.first { $0.kind == kind }?.mib ?? 0 }
 
-    /// "outside 14.4 GiB · Docker 5.5 GiB · coreslot 11.5 GiB used + 6.6 GiB reserved · Free for
-    /// coreslot 2.0 GiB"; coreslot's item only while it holds anything.
+    /// "outside 14.4 GiB · Docker 5.5 GiB · coreslot used 11.5 GiB · coreslot reserved 6.6 GiB ·
+    /// free for coreslot 2.0 GiB"; coreslot's items only while their parts are drawn.
     /// Docker's figure comes from the slower reading, `dockerAgeS` old: past 10 s its item says so,
     /// "Docker 5.5 GiB · 40 s ago".
     package func legend(dockerAgeS: Int64? = nil) -> [LegendItem] {
         let g = Formatting.gib
-        let coreslot = mib(.used) > 0 || reservedMiB > 0
-            ? "coreslot \(g(mib(.used))) used" + (reservedMiB > 0 ? " + \(g(reservedMiB)) reserved" : "") : nil
         let age = dockerAgeS.flatMap { $0 > 10 ? " · \($0) s ago" : nil } ?? ""
         return [LegendItem(kind: .outside, text: "outside \(g(mib(.outside)))")]
             + (segments.contains { $0.kind == .docker } ? [LegendItem(kind: .docker, text: "Docker \(g(mib(.docker)))" + age)] : [])
-            + (coreslot.map { [LegendItem(kind: .coreslot, text: $0)] } ?? [])
-            + [LegendItem(kind: .room, text: "Free for coreslot \(g(mib(.room)))")]
+            + (mib(.used) > 0 || mib(.reserved) > 0 ? [LegendItem(kind: .coreslot, text: "coreslot used \(g(mib(.used)))")] : [])
+            + (mib(.reserved) > 0 ? [LegendItem(kind: .reserved, text: "coreslot reserved \(g(mib(.reserved)))")] : [])
+            + [LegendItem(kind: .room, text: "\(Words.freeForCoreslot) \(g(mib(.room)))")]
     }
 
     /// "Above the 9.4 GiB available, so nothing new starts." while the reserve is; else, under a shortfall, "Jobs hold 2.1 GiB more than is free".

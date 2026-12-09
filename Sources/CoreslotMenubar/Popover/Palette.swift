@@ -16,30 +16,36 @@ enum Palette {
     static let otherIndex = 4
     /// The containers on Docker's own bar; the VM itself is Other's grey there and on the main bar.
     static let docker = Color.teal
-    /// Docker's closed part on the main bar: a slate grey, apart from outside's and the reserve's.
-    static let dockerClosed = Hue(0x56626E, 0xAAB6C2).color
+    /// Outside's and Docker's closed parts on the main bar: a neutral grey and a steel blue-grey,
+    /// well apart, and apart from the reserve's grey and Other's, which an open block's rest takes.
+    static let outsideHue = Hue(0x5C5C61, 0x737378), dockerHue = Hue(0x6A93C8, 0x4F86D6)
+    static let (outsideClosed, dockerClosed) = (outsideHue.color, dockerHue.color)
+    /// What coreslot's jobs reserve beyond their use: a lighter indigo than its use.
+    static let reserved = Hue(0xA9A7EE, 0x9C9AF0).color
     /// Outside coreslot in the timeline's chart.
     static let outside = Color.secondary.opacity(0.55)
     /// The compressor's RAM: a grey darker than Other's in the light, lighter in the dark.
     static let compressed = Hue(0x48484A, 0xD1D1D6).color
-    /// Free for new commands: a light green, apart from the reserve's grey and the empty track.
+    /// Free for coreslot: a light green, apart from the reserve's grey and the empty track.
     static let free = freeHue.color
     /// Free memory and the reserve, the room on the bar: light in the dark as in the light.
-    static let freeHue = Hue(0xC4E3C9, 0xA9D3B0), reserveHue = Hue(0xD3D3D7, 0xC4C4CA)
+    static let freeHue = Hue(0xC4E3C9, 0xA9D3B0), reserveHue = Hue(0xB8B8BE, 0xC4C4CA)
+    static let reserve = reserveHue.color
 
     static func label(_ index: Int) -> Color { jobColors[index % jobColors.count] }
 
     static func fill(_ kind: MemoryModel.Kind) -> Color {
         switch kind {
-        case .hold(let c), .holdReserved(let c): label(c)
-        case .outside: zoneColors[otherIndex]
+        case .hold(let c): label(c)
+        case .holdReserved(let c): label(c).opacity(0.5)
+        case .outside: outsideClosed
         case .docker: dockerClosed
         case .zone(_, let i): zoneColors[i % zoneColors.count]
         case .compressed: compressed
         case .used: coreslot
-        case .reserved(let short): short ? .orange : coreslot
+        case .reserved(let short): short ? .orange : reserved
         case .room: free
-        case .reserve: reserveHue.color
+        case .reserve: reserve
         }
     }
 
@@ -48,11 +54,12 @@ enum Palette {
         if hatched(kind) { hatch(&sketch, rect, fill(kind)) } else { sketch.fill(Path(rect), with: fill(kind)) }
     }
 
-    /// Everything but a job's use, coreslot's, free memory and the reserve is hatched, one way.
+    /// Hatched is what coreslot does not manage: outside, Docker and the custom reserve; its own
+    /// parts and free memory are flat.
     static func hatched(_ kind: MemoryModel.Kind) -> Bool {
         switch kind {
-        case .hold, .used, .room, .reserve: false
-        case .holdReserved, .reserved, .outside, .zone, .docker, .compressed: true
+        case .hold, .holdReserved, .used, .reserved, .room: false
+        case .reserve, .outside, .zone, .docker, .compressed: true
         }
     }
 
@@ -77,6 +84,16 @@ enum Palette {
             x += h
         }
         return bands.intersection(Path(rect))
+    }
+
+    /// `r` less what `cuts` cover, left to right.
+    static func minus(_ r: CGRect, _ cuts: [CGRect]) -> [CGRect] {
+        var (x, out) = (r.minX, [CGRect]())
+        for c in cuts.sorted(by: { $0.minX < $1.minX }) where c.maxX > x && c.minX < r.maxX {
+            if c.minX > x { out.append(CGRect(x: x, y: r.minY, width: c.minX - x, height: r.height)) }
+            x = max(x, c.maxX)
+        }
+        return x < r.maxX ? out + [CGRect(x: x, y: r.minY, width: r.maxX - x, height: r.height)] : out
     }
 
     /// The parts with a 1 pt gap where two touch, cut from the wider of the two so that a part under

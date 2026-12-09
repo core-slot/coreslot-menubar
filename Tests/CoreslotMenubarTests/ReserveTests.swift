@@ -111,46 +111,49 @@ private func mem(_ pct: Int, outside: Int = 29491) -> [String: Any] {
         #expect(store.reserveAsked == nil)
     }
 
-    // The reserve's part of the bar says what it is: the reserve for you from 0.17, the old
-    // legend's words before. Mutation: drop its case; it says nothing, red.
-    // coreslot's item shows the reserved part's hatched swatch beside its own while the jobs
-    // reserve anything. Mutation: no second swatch; red. Mutation: always one; red.
-    @Test func coreslotsItemShowsItsReservedPart() async {
+    // coreslot's two parts are two legend items, each in its own colour, the reserved one under
+    // a shortfall in its warning colour. Mutation: give the reserved item coreslot's kind; red.
+    @Test func coreslotsTwoItems() async {
         let fake = FakeCoreslot()
         let store = fake.store()
         await store.readOnce()
-        #expect(store.live!.memory.legend.first { $0.kind == .used }?.also == .reserved(short: false))
-        fake.edit { var m = mem(20); m["room_mib"] = 49152 - 29491 - 9830; $0["mem"] = m }
-        await store.readOnce()
-        #expect(store.live!.memory.legend.first { $0.kind == .used }.map { $0.also == nil } == true)
+        let legend = store.live!.memory.legend
+        #expect(legend.first { $0.kind == .used }?.text == "coreslot used 9.2 GiB")
+        #expect(legend.first { $0.kind == .reserved(short: false) }?.text == "coreslot reserved 3.0 GiB")
     }
 
-    // The reserve is named in the legend, in its grey, before free memory as on the bar, while it
-    // keeps any memory. Mutation: never add it; red. Mutation: add it at 0 %; red. Mutation: add
-    // it last; red.
+    // The custom reserve is named in the legend, hatched, before free memory as on the bar,
+    // wherever its part is drawn, with the figure drawn and, past what is free, the one set. Its
+    // item and part carry how to change it. Mutation: never add it; red. Mutation: add it at 0 %;
+    // red. Mutation: add it last; red. Mutation: say reserve_mib alone; red. Mutation: no tip; red.
     @Test func theLegendNamesTheReserve() async {
         let fake = FakeCoreslot()
         fake.edit { $0["mem"] = mem(20) }
         let store = fake.store()
         await store.readOnce()
-        #expect(store.live!.memory.legend.suffix(2).map(\.kind) == [.reserve, .room])
-        #expect(store.live!.memory.legend.first { $0.kind == .reserve }?.text == "Reserved for you 9.6 GiB")
+        let legend = store.live!.memory.legend
+        #expect(legend.suffix(2).map(\.kind) == [.reserve, .room] && legend.first { $0.kind == .reserve }?.help == Reserve.tip)
+        #expect(legend.first { $0.kind == .reserve }?.text == "custom reserve 9.6 GiB")
+        fake.edit { $0["mem"] = mem(25, outside: 39533) }
+        await store.readOnce()
+        #expect(store.live!.memory.legend.first { $0.kind == .reserve }?.text == "custom reserve 9.4 of 12.0 GiB")
         fake.edit { $0["mem"] = mem(0) }
         await store.readOnce()
         #expect(!store.live!.memory.legend.contains { $0.kind == .reserve })
     }
 
-    // Wherever the reserve's part is drawn, the legend names it in the same words, an older
-    // coreslot's too. Mutation: name it only from the reading's percent; red.
+    // The reserve's part says what it is under the pointer, as its legend item does: the custom
+    // reserve from 0.17, an older coreslot's own reserve before, with no tip. Mutation: drop its
+    // case; it says nothing, red. Mutation: name it only from the reading's percent; red.
     @Test func theReservePartsHover() async {
         let fake = FakeCoreslot()
         let store = fake.store()
         await store.readOnce()
         #expect(store.live!.memory.segments.first { $0.kind == .reserve }?.hover == "reserve 8.0 GiB")
-        #expect(store.live!.memory.legend.first { $0.kind == .reserve }?.text == "reserve 8.0 GiB")
+        #expect(store.live!.memory.legend.first { $0.kind == .reserve }.map { [$0.text, $0.help] } == ["reserve 8.0 GiB", nil])
         fake.edit { $0["mem"] = mem(20) }
         await store.readOnce()
-        #expect(store.live!.memory.segments.first { $0.kind == .reserve }?.hover == "Reserved for you 9.6 GiB")
+        #expect(store.live!.memory.segments.first { $0.kind == .reserve }?.hover == "custom reserve 9.6 GiB")
     }
 
     // The slider's figure is the reading's, kept while a reading has no `mem`. Mutation: clear it

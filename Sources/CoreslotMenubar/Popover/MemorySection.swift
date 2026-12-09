@@ -63,6 +63,8 @@ struct MemorySection: View {
                         }
                     }
                     .overlay(alignment: .topLeading) { label(segments) }
+                    // The custom reserve's part tells how to change it, as its legend item does.
+                    .help(pointed.flatMap { $0 < segments.count && segments[$0].kind == .reserve ? model.legend.first { $0.kind == .reserve }?.help : nil } ?? "")
                     // Over the legend, which the label covers while the pointer is on the bar.
                     .zIndex(1)
                 FlowLayout {
@@ -70,14 +72,14 @@ struct MemorySection: View {
                     ForEach(model.legend.filter { $0.kind != .compressed || disclosures.outside.isOpen }) { item in
                         let swatch = HStack(spacing: 4) {
                             Swatch(kind: item.kind).frame(width: 8, height: 8)
-                            if let also = item.also { Swatch(kind: also).frame(width: 8, height: 8) }
                             Text(item.text)
                         }
+                        .help(item.help ?? "")
                         if item.kind == .room {
                             // Nothing to open: held down, its part is lit on the bar.
                             swatch.contentShape(Rectangle())
                                 .gesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = item.kind }.onEnded { _ in pressed = nil })
-                        } else if item.kind == .used {
+                        } else if item.kind == .used || item.kind == .reserved(short: false) || item.kind == .reserved(short: true) {
                             Button { toggleByJob() } label: { swatch }
                                 .buttonStyle(.plain)
                                 .accessibilityHint(byJob ? "Hides each job's part" : "Shows each job's part")
@@ -97,7 +99,7 @@ struct MemorySection: View {
                 // Apart from the RAM legend by a disk glyph: swap is not RAM.
                 if let swap = model.swap { Label(swap, systemImage: "internaldrive").font(.caption).foregroundStyle(.secondary).monospacedDigit() }
             }
-            if let reserve = model.reserve { HStack { Text("Reserved for you"); Spacer(); Text(reserve).fontWeight(.semibold).monospacedDigit() }.font(.callout) }
+            if let reserve = model.reserve { HStack { Text("Custom reserve"); Spacer(); Text(reserve).fontWeight(.semibold).monospacedDigit() }.font(.callout) }
             if let shortfall = model.shortfall {
                 Label(shortfall, systemImage: "exclamationmark.triangle")
                     .font(.caption)
@@ -121,6 +123,8 @@ struct MemorySection: View {
             (pointed, pressed) = (pointsAtBar, pressesLegend)
         }
         .onDisappear { (byJob, hovered) = (false, nil) }
+        // A block opened or closed changes the parts under the pointer: its text waits for it to move.
+        .onChange(of: disclosures) { pointed = nil }
     }
 
     private func toggleByJob() { withAnimation(Disclosures.animation(reduceMotion: reduceMotion)) { byJob.toggle() } }

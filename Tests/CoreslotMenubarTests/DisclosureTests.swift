@@ -60,9 +60,14 @@ import Testing
         #expect(Palette.jobColors.count == 4 && Set(Palette.jobColors).count == 4)
         #expect(Palette.zoneColors.count == 5 && Set(Palette.zoneColors).count == 5 && Palette.zoneColors[Palette.otherIndex] == .gray)
         #expect(Palette.zoneColors.count == Zone.named + 1 && !(Palette.zoneColors + Palette.jobColors).contains(.orange))
-        // Closed, outside and Docker are two greys, apart from each other and from the reserve's.
-        // Mutation: Docker in Other's grey, as outside; red.
-        #expect(Set([Palette.fill(.outside), Palette.fill(.docker), Palette.fill(.reserve)]).count == 3)
+        // Closed, outside and Docker are two greys well apart, and apart from the reserve's and from
+        // the grey of an open block's rest. Mutation: outside in Other's grey; red. Mutation: the
+        // greys of 0.3.0's successor, systemGray and slate; red. Mutation: coreslot's reserved part
+        // in its use's colour, or a job's; red.
+        #expect(Set([Palette.fill(.outside), Palette.fill(.docker), Palette.fill(.reserve), Palette.fill(.zone(docker: true, index: Palette.otherIndex))]).count == 4)
+        let apart = { (a: UInt32, b: UInt32) in sqrt([16, 8, 0].map { pow(Double(Int(a >> $0 & 0xFF) - Int(b >> $0 & 0xFF)), 2) }.reduce(0, +)) }
+        #expect(apart(Palette.outsideHue.light, Palette.dockerHue.light) > 90 && apart(Palette.outsideHue.dark, Palette.dockerHue.dark) > 90)
+        #expect(Palette.fill(.reserved(short: false)) != Palette.fill(.used) && Palette.fill(.holdReserved(color: 0)) != Palette.fill(.hold(color: 0)))
         // Free memory and the reserve are light in the dark too, so they read as room in both.
         // Mutation: the old dark green, or a dark grey reserve; red.
         let luminance = { (v: UInt32) in 0.2126 * Double(v >> 16 & 0xFF) + 0.7152 * Double(v >> 8 & 0xFF) + 0.0722 * Double(v & 0xFF) }
@@ -70,12 +75,13 @@ import Testing
         #expect(jobs.isDisjoint(with: bar) && jobs.subtracting([.red]).isDisjoint(with: tones))
     }
 
-    // Mutation: draw zones solid (drop `.zone` from the hatched); red. Mutation: hatch a job's use; red.
-    // Mutation: draw compressed memory solid; red.
-    @Test func onlyTheJobsCoreslotFreeMemoryAndTheReserveArePlain() {
-        let plain: [MemoryModel.Kind] = [.hold(color: 0), .used, .room, .reserve]
-        let hatched: [MemoryModel.Kind] = [.holdReserved(color: 0), .reserved(short: false), .reserved(short: true), .outside,
-                                           .zone(docker: false, index: 0), .zone(docker: true, index: 4), .docker, .compressed]
+    // Hatched is what coreslot does not manage: outside, Docker and the custom reserve; coreslot's
+    // own parts and free memory are flat. Mutation: draw zones solid (drop `.zone` from the
+    // hatched); red. Mutation: hatch a job's use; red. Mutation: draw compressed memory solid;
+    // red. Mutation: hatch coreslot's reserved part; red. Mutation: leave the reserve flat; red.
+    @Test func hatchedIsWhatCoreslotDoesNotManage() {
+        let plain: [MemoryModel.Kind] = [.hold(color: 0), .holdReserved(color: 0), .used, .reserved(short: false), .reserved(short: true), .room]
+        let hatched: [MemoryModel.Kind] = [.reserve, .outside, .zone(docker: false, index: 0), .zone(docker: true, index: 4), .docker, .compressed]
         #expect(plain.allSatisfy { !Palette.hatched($0) } && hatched.allSatisfy(Palette.hatched))
     }
 
@@ -111,10 +117,19 @@ import Testing
         #expect(Palette.parted([r(0, 40), r(40, 0), r(40, 60)]) == [r(0, 40), r(40, 0), r(41, 59)])
     }
 
+    // A wait's hatch is drawn only where no reason covers it, so the gap between them is clear.
+    // Mutation: leave the wait whole; red. Mutation: drop the piece after the last reason; red.
+    @Test func aWaitIsCutWhereItsReasonsAre() {
+        let r = { (x: CGFloat, w: CGFloat) in CGRect(x: x, y: 0, width: w, height: 4) }
+        #expect(Palette.minus(r(0, 100), [r(60, 10), r(20, 10)]) == [r(0, 20), r(30, 30), r(70, 30)])
+        #expect(Palette.minus(r(0, 10), [r(0, 10)]).isEmpty)
+    }
+
     // A closed block is one part of the bar in its own colour, named as its legend item; open, its
     // zones, the VM's rest among them in a kind of its own. Mutation: never merge; red. Mutation:
     // merge Docker's zones into outside's; red. Mutation: leave compressed memory apart; red.
-    // Mutation: keep a zone's text; red. Mutation: leave the open VM's rest in Docker's kind; red.
+    // Mutation: keep a zone's text; red. Mutation: leave the open VM's rest in Docker's kind, or
+    // outside's open rest in outside's; red.
     @Test func aClosedBlockIsOnePart() {
         let parts: [(MemoryModel.Kind, Double, String)] = [(.zone(docker: false, index: 0), 0.2, "Safari"), (.compressed, 0.1, "compressed"),
             (.outside, 0.1, "outside 19.2 GiB"), (.zone(docker: true, index: 0), 0.05, "db"), (.docker, 0.05, "Docker 4.8 GiB"), (.used, 0.5, "coreslot")]
@@ -122,7 +137,7 @@ import Testing
         let closed = MemoryModel.collapsed(bar, outside: false, docker: false)
         #expect(closed.map(\.kind) == [.outside, .docker, .used] && closed.map(\.id) == [0, 1, 2])
         #expect(closed.map(\.hover) == ["outside 19.2 GiB", "Docker 4.8 GiB", "coreslot"] && abs(closed[0].fraction - 0.4) < 1e-9)
-        #expect(MemoryModel.collapsed(bar, outside: true, docker: false).map(\.kind) == [.zone(docker: false, index: 0), .compressed, .outside, .docker, .used])
+        #expect(MemoryModel.collapsed(bar, outside: true, docker: false).map(\.kind) == [.zone(docker: false, index: 0), .compressed, .zone(docker: false, index: Palette.otherIndex), .docker, .used])
         #expect(MemoryModel.collapsed(bar, outside: false, docker: true).map(\.kind) == [.outside, .zone(docker: true, index: 0), .zone(docker: true, index: Palette.otherIndex), .used])
     }
 }

@@ -8,22 +8,25 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- One rule for hatching: what coreslot does not manage is hatched (outside, Docker and the custom
+  reserve); coreslot's use, what its jobs reserve and free memory are flat. What the jobs reserve
+  is a lighter indigo than their use, orange under a shortfall.
 - Hatching is broad bands rising left to right, each half the part's height wide, in two close
   tones of the part's colour, where it was thin strokes: on the memory bar and its swatches,
   Docker's bar, the timeline and the popover's recent strip.
 - Two parts side by side on the memory bar, Docker's bar, the timeline and the recent strip are
-  parted by a 1 pt gap, cut from the wider of the two, so a part under 2 pt still shows.
+  parted by a clear 1 pt gap, cut from the wider of the two, so a part under 2 pt still shows.
 - While the outside or the Docker block is closed, its part of the bar is one part in the colour
-  of its legend item, outside's grey or Docker's slate grey; open, it shows its apps or
+  of its legend item, outside's grey or Docker's blue-grey; open, it shows its apps or
   containers. Compressed memory's legend item shows while outside is open.
-- The bar runs outside, Docker, coreslot's jobs, the reserve, then free memory, and the legend in
-  the same order. Free memory reads "Free for coreslot" in the legend and "free for coreslot" in
-  the line above the bar.
-- coreslot's legend item shows its reserved part's hatched swatch beside its own while the jobs
-  reserve any memory, and the reserve's item shows wherever its part is drawn.
-- Free memory's green and the reserve's grey are light in the dark appearance too, the lightest
-  parts of the bar in both.
-- The legend names the reserve again, in its grey: "Reserved for you 12.0 GiB".
+- The bar runs outside, Docker, coreslot's jobs, the custom reserve, then free memory, and the
+  legend in the same order, one item each, its swatch first, in lower case: "coreslot used 9.2
+  GiB", "coreslot reserved 3.0 GiB", "custom reserve 12.0 GiB", "free for coreslot 4.6 GiB". The
+  line above the bar reads "free for coreslot" too.
+- The reserve is the custom reserve: so named in the legend, under the pointer and in the line
+  under the bar, with how to set it under the pointer. Past what is free, its item says both
+  figures: "custom reserve 9.4 of 12.0 GiB".
+- Free memory's green and the reserve's grey are light in the dark appearance too.
 
 ## v0.3.0 (2026-12-09)
 
