@@ -11,8 +11,13 @@ All notable changes to this project are recorded here. The format follows
 - Hatching is broad bands rising left to right, each half the part's height wide, in two close
   tones of the part's colour, where it was thin strokes: on the memory bar and its swatches,
   Docker's bar, the timeline and the popover's recent strip.
-- Two parts side by side on any of those bars are parted by a 1 pt line of the background, taken
-  from the wider of the two, so a part under 2 pt still shows.
+- Two parts side by side on the memory bar, Docker's bar, the timeline and the recent strip are
+  parted by a 1 pt gap, cut from the wider of the two, so a part under 2 pt still shows.
+- While the outside or the Docker block is closed, its part of the bar is one part in the colour
+  of its legend item; open, it shows its apps or containers. Compressed memory's legend item shows
+  while outside is open.
+- The legend names the reserve again, in its grey, while it keeps any memory: "Reserved for you
+  12.0 GiB".
 
 ## v0.3.0 (2026-12-09)
 

@@ -182,14 +182,12 @@ struct TimelineStrip: View {
         for w in strip.waits {
             Palette.hatch(&context, CGRect(x: px(w.fromNS), y: 0, width: px(w.toNS) - px(w.fromNS), height: size.height), .secondary)
         }
-        let reasons = strip.reasons.map { r in
-            let rect = CGRect(x: px(r.fromNS), y: 0, width: max(1, px(r.toNS) - px(r.fromNS)), height: size.height)
+        let rects = strip.reasons.map { CGRect(x: px($0.fromNS), y: 0, width: max(1, px($0.toNS) - px($0.fromNS)), height: size.height) }
+        for (r, (rect, cut)) in zip(strip.reasons, zip(rects, Palette.parted(rects))) {
             // Over the plain waiting hatch beneath, whose bands would show through.
             context.fill(Path(rect), with: Color(nsColor: .windowBackgroundColor))
-            Palette.hatch(&context, rect, reasonColor(Store.reasonKey(r.reason)))
-            return rect
+            Palette.hatch(&context, cut, reasonColor(Store.reasonKey(r.reason)))
         }
-        Palette.separate(&context, reasons)
         nowLine(&context, size, at: model.x(model.nowNS))
     }
 }
@@ -287,12 +285,11 @@ private struct RowBar: View {
 func drawRun(_ c: inout Sketcher, _ row: TimelineModel.Row, nowNS: Int64, x: (Int64) -> Double, width: CGFloat, top: CGFloat, height h: CGFloat) {
     func px(_ t: Int64) -> CGFloat { width * min(1, max(0, x(t))) }
     let (color, radius, dashed) = (Palette.label(row.color), min(2, h / 4), StrokeStyle(lineWidth: 1, dash: [3, 2]))
-    let wait = row.waitFromNS.map { CGRect(x: px($0), y: top, width: px(row.runFromNS ?? row.toNS) - px($0), height: h) }
-    if let wait { Palette.hatch(&c, wait, color) }
     // A run of a second still shows.
-    let run = row.runFromNS.map { CGRect(x: px($0), y: top, width: max(1.5, px(row.toNS) - px($0)), height: h) }
-    if let run { c.fill(Path(roundedRect: run, cornerRadius: radius), with: color) }
-    Palette.separate(&c, [wait, run].compactMap { $0 })
+    let parts = Palette.parted([row.waitFromNS.map { CGRect(x: px($0), y: top, width: px(row.runFromNS ?? row.toNS) - px($0), height: h) } ?? .zero,
+                                row.runFromNS.map { CGRect(x: px($0), y: top, width: max(1.5, px(row.toNS) - px($0)), height: h) } ?? .zero])
+    if row.waitFromNS != nil { Palette.hatch(&c, parts[0], color) }
+    if row.runFromNS != nil { c.fill(Path(roundedRect: parts[1], cornerRadius: radius), with: color) }
     if let end = row.forecastEndNS, x(nowNS) < 1 {
         let r = CGRect(x: px(nowNS), y: top, width: px(end) - px(nowNS), height: h).insetBy(dx: 0.5, dy: 0.5)
         var open = Path()

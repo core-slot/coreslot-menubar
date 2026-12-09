@@ -44,7 +44,7 @@ struct MemorySection: View {
             // A line of its own: with the memory it is taken from, it does not fit beside the figure.
             if let free = model.free { Text(free).font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true) }
             if !model.segments.isEmpty {
-                let segments = byJob ? model.byJob : model.segments
+                let segments = MemoryModel.collapsed(byJob ? model.byJob : model.segments, outside: disclosures.outside.isOpen, docker: disclosures.docker.isOpen)
                 MemoryBarView(segments: segments, hovered: byJob ? hovered : nil, pressed: pressed)
                     .frame(height: 10)
                     .overlay {
@@ -66,7 +66,8 @@ struct MemorySection: View {
                     // Over the legend, which the label covers while the pointer is on the bar.
                     .zIndex(1)
                 FlowLayout {
-                    ForEach(model.legend) { item in
+                    // Compressed memory is a part of outside's only while it is open.
+                    ForEach(model.legend.filter { $0.kind != .compressed || disclosures.outside.isOpen }) { item in
                         let swatch = HStack(spacing: 4) {
                             Swatch(kind: item.kind).frame(width: 8, height: 8)
                             Text(item.text)
@@ -192,11 +193,12 @@ struct MemoryBarView: View {
     var body: some View {
         Sketch { context, size in
             var x: CGFloat = 0
-            var outlined: [CGRect] = [], parts: [CGRect] = []
-            for s in segments {
-                let rect = CGRect(x: x, y: 0, width: size.width * s.fraction, height: size.height)
-                x += rect.width
-                parts.append(rect)
+            var outlined: [CGRect] = []
+            let parts = Palette.parted(segments.map { s in
+                defer { x += size.width * s.fraction }
+                return CGRect(x: x, y: 0, width: size.width * s.fraction, height: size.height)
+            })
+            for (s, rect) in zip(segments, parts) {
                 Palette.draw(&context, rect, s.kind)
                 if let hovered, s.hold == hovered, rect.width > 0 { outlined.append(rect) }
                 if let pressed, s.kind == pressed, rect.width > 0 {
@@ -204,7 +206,6 @@ struct MemoryBarView: View {
                     outlined.append(rect)
                 }
             }
-            Palette.separate(&context, parts)
             for rect in outlined {
                 context.stroke(Path(rect.insetBy(dx: 0.75, dy: 0.75)), with: .primary, lineWidth: 1.5)
             }

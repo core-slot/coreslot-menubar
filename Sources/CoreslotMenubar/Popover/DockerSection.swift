@@ -39,13 +39,11 @@ struct DockerSection: View {
             let total = Double(max(1, model.bar.reduce(0) { $0 + $1.mib }))
             Sketch { context, size in
                 var x: CGFloat = 0
-                let parts = model.bar.map { part in
-                    let rect = CGRect(x: x, y: 0, width: size.width * Double(part.mib) / total, height: size.height)
-                    x += rect.width
-                    Self.draw(&context, rect, part.kind)
-                    return rect
-                }
-                Palette.separate(&context, parts)
+                let parts = Palette.parted(model.bar.map { part in
+                    defer { x += size.width * Double(part.mib) / total }
+                    return CGRect(x: x, y: 0, width: size.width * Double(part.mib) / total, height: size.height)
+                })
+                for (part, rect) in zip(model.bar, parts) { Self.draw(&context, rect, part.kind) }
             }
             .frame(height: 8)
             .clipShape(RoundedRectangle(cornerRadius: 3))

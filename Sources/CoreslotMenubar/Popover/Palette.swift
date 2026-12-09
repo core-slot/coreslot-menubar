@@ -74,18 +74,15 @@ enum Palette {
         return bands.intersection(Path(rect))
     }
 
-    /// 1 pt of the background where two parts touch, taken from the wider of the two so that a part
-    /// under 2 pt still shows; none between two parts under 3 pt.
-    static func separators(_ parts: [CGRect]) -> [CGRect] {
-        let parts = parts.filter { $0.width > 0 }
-        return zip(parts, parts.dropFirst()).compactMap { a, b in
-            guard abs(a.maxX - b.minX) < 0.5, max(a.width, b.width) >= 3 else { return nil }
-            return a.width >= b.width ? CGRect(x: a.maxX - 1, y: a.minY, width: 1, height: a.height) : CGRect(x: b.minX, y: b.minY, width: 1, height: b.height)
+    /// The parts with a 1 pt gap where two touch, cut from the wider of the two so that a part under
+    /// 2 pt still shows; none between two parts under 3 pt.
+    static func parted(_ parts: [CGRect]) -> [CGRect] {
+        var out = parts
+        let shown = parts.indices.filter { parts[$0].width > 0 }
+        for (i, j) in zip(shown, shown.dropFirst()) where abs(parts[i].maxX - parts[j].minX) < 0.5 && max(parts[i].width, parts[j].width) >= 3 {
+            if parts[i].width >= parts[j].width { out[i].size.width -= 1 } else { (out[j].origin.x, out[j].size.width) = (out[j].minX + 1, out[j].width - 1) }
         }
-    }
-
-    static func separate(_ sketch: inout Sketcher, _ parts: [CGRect]) {
-        for s in separators(parts) { sketch.fill(Path(s), with: Color(nsColor: .windowBackgroundColor)) }
+        return out
     }
 }
 

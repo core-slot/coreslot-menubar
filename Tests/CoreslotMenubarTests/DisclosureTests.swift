@@ -92,16 +92,29 @@ import Testing
         #expect(sketch.items.count == 2 && base == Path(rect) && light == .cyan.opacity(0.45) && deep == bands && dark == .cyan.opacity(0.65))
     }
 
-    // Two parts side by side are parted by 1 pt of the background, taken from the wider of the two,
-    // so a part under 2 pt still shows; none between two parts under 3 pt, nor where they do not
-    // touch. Mutation: centre the line on the boundary; red. Mutation: always take it from the
-    // left part; red. Mutation: part two narrow parts; red. Mutation: part parts that do not
-    // touch; red. Mutation: keep the empty parts, doubling the line across one; red.
+    // Two parts side by side are parted by a 1 pt gap, cut from the wider of the two, so a part
+    // under 2 pt still shows; none between two parts under 3 pt, nor where they do not touch.
+    // Mutation: cut half from each; red. Mutation: always cut the left part; red. Mutation: part
+    // two narrow parts; red. Mutation: part parts that do not touch; red. Mutation: keep the
+    // empty parts, cutting both sides of one; red.
     @Test func neighboursArePartedWithoutLosingANarrowPart() {
         let r = { (x: CGFloat, w: CGFloat) in CGRect(x: x, y: 0, width: w, height: 4) }
-        #expect(Palette.separators([r(0, 40), r(40, 1.5), r(41.5, 0), r(41.5, 58.5)]) == [r(39, 1), r(41.5, 1)])
-        #expect(Palette.separators([r(0, 2), r(2, 2), r(10, 20)]).isEmpty)
-        #expect(Palette.separators([r(0, 40), r(40, 0), r(40, 60)]) == [r(40, 1)])
+        #expect(Palette.parted([r(0, 40), r(40, 1.5), r(41.5, 0), r(41.5, 58.5)]) == [r(0, 39), r(40, 1.5), r(41.5, 0), r(42.5, 57.5)])
+        #expect(Palette.parted([r(0, 2), r(2, 2), r(10, 20)]) == [r(0, 2), r(2, 2), r(10, 20)])
+        #expect(Palette.parted([r(0, 40), r(40, 0), r(40, 60)]) == [r(0, 40), r(40, 0), r(41, 59)])
+    }
+
+    // A closed block is one part of the bar in its own colour, named as its legend item; open, its
+    // zones. Mutation: never merge; red. Mutation: merge Docker's zones into outside's; red.
+    // Mutation: leave compressed memory apart; red. Mutation: keep a zone's text; red.
+    @Test func aClosedBlockIsOnePart() {
+        let parts: [(MemoryModel.Kind, Double, String)] = [(.zone(docker: false, index: 0), 0.2, "Safari"), (.compressed, 0.1, "compressed"),
+            (.outside, 0.1, "outside 19.2 GiB"), (.zone(docker: true, index: 0), 0.05, "db"), (.docker, 0.05, "Docker 4.8 GiB"), (.used, 0.5, "coreslot")]
+        let bar = parts.enumerated().map { MemoryModel.Segment(id: $0, kind: $1.0, fraction: $1.1, hover: $1.2) }
+        let closed = MemoryModel.collapsed(bar, outside: false, docker: false)
+        #expect(closed.map(\.kind) == [.outside, .docker, .used] && closed.map(\.id) == [0, 1, 2])
+        #expect(closed.map(\.hover) == ["outside 19.2 GiB", "Docker 4.8 GiB", "coreslot"] && abs(closed[0].fraction - 0.4) < 1e-9)
+        #expect(MemoryModel.collapsed(bar, outside: true, docker: false).map(\.kind) == [.zone(docker: false, index: 0), .compressed, .outside, .docker, .used])
     }
 }
 

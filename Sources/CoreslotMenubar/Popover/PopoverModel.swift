@@ -134,6 +134,27 @@ struct MemoryModel {
             Segment(id: i, kind: p.kind, fraction: Double(p.mib) / Double(max(1, machine)), hold: p.hold, hover: p.hover)
         }
     }
+
+    /// The bar with each closed block one part in its own kind, named as its plain rest is; open, its zones.
+    static func collapsed(_ segments: [Segment], outside: Bool, docker: Bool) -> [Segment] {
+        let block = { (k: Kind) -> Kind? in
+            switch k {
+            case .outside, .zone(docker: false, _), .compressed: outside ? nil : .outside
+            case .docker, .zone(docker: true, _): docker ? nil : .docker
+            default: nil
+            }
+        }
+        var out: [Segment] = []
+        for s in segments {
+            guard let b = block(s.kind) else { out.append(s); continue }
+            if let last = out.last, last.kind == b, block(last.kind) == b {
+                out[out.count - 1] = Segment(id: 0, kind: b, fraction: last.fraction + s.fraction, hover: s.kind == b ? s.hover : last.hover)
+            } else {
+                out.append(Segment(id: 0, kind: b, fraction: s.fraction, hover: s.kind == b ? s.hover : nil))
+            }
+        }
+        return out.enumerated().map { i, s in Segment(id: i, kind: s.kind, fraction: s.fraction, hold: s.hold, hover: s.hover) }
+    }
 }
 
 struct RunningRow: Identifiable {
@@ -343,6 +364,7 @@ extension Store {
             return s
         }
         (m.segments, m.byJob) = (m.segments.map(named), m.byJob.map(named))
+        if (mem.reservePct ?? 0) > 0 { m.legend.append(.init(kind: .reserve, text: reserve)) }
         // The compressor's item, after outside's: it is part of it.
         if let text = outside?.compressedLegend(outsideMiB: m.outsideMiB), let i = m.legend.firstIndex(where: { $0.kind == .outside }) {
             m.legend.insert(.init(kind: .compressed, text: text), at: i + 1)
