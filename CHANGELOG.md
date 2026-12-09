@@ -25,7 +25,7 @@ All notable changes to this project are recorded here. The format follows
   line above the bar reads "free for coreslot" too.
 - The reserve is the custom reserve: so named in the legend, under the pointer and in the line
   under the bar, with how to set it under the pointer. Past what is free, its item says both
-  figures: "custom reserve 9.4 of 12.0 GiB". A coreslot older than 0.17 draws no reserve.
+  figures: "custom reserve 9.4 of 12.0 GiB".
 - Free memory's green is light in the dark appearance too, as is the custom reserve's hatched grey.
 
 ## v0.3.0 (2026-12-09)
