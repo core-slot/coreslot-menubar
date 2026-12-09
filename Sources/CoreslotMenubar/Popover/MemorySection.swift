@@ -192,10 +192,11 @@ struct MemoryBarView: View {
     var body: some View {
         Sketch { context, size in
             var x: CGFloat = 0
-            var outlined: [CGRect] = []
+            var outlined: [CGRect] = [], parts: [CGRect] = []
             for s in segments {
                 let rect = CGRect(x: x, y: 0, width: size.width * s.fraction, height: size.height)
                 x += rect.width
+                parts.append(rect)
                 Palette.draw(&context, rect, s.kind)
                 if let hovered, s.hold == hovered, rect.width > 0 { outlined.append(rect) }
                 if let pressed, s.kind == pressed, rect.width > 0 {
@@ -203,6 +204,7 @@ struct MemoryBarView: View {
                     outlined.append(rect)
                 }
             }
+            Palette.separate(&context, parts)
             for rect in outlined {
                 context.stroke(Path(rect.insetBy(dx: 0.75, dy: 0.75)), with: .primary, lineWidth: 1.5)
             }

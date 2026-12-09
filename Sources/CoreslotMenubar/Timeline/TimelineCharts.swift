@@ -182,12 +182,14 @@ struct TimelineStrip: View {
         for w in strip.waits {
             Palette.hatch(&context, CGRect(x: px(w.fromNS), y: 0, width: px(w.toNS) - px(w.fromNS), height: size.height), .secondary)
         }
-        for r in strip.reasons {
+        let reasons = strip.reasons.map { r in
             let rect = CGRect(x: px(r.fromNS), y: 0, width: max(1, px(r.toNS) - px(r.fromNS)), height: size.height)
             // Over the plain waiting hatch beneath, whose bands would show through.
             context.fill(Path(rect), with: Color(nsColor: .windowBackgroundColor))
             Palette.hatch(&context, rect, reasonColor(Store.reasonKey(r.reason)))
+            return rect
         }
+        Palette.separate(&context, reasons)
         nowLine(&context, size, at: model.x(model.nowNS))
     }
 }
@@ -285,13 +287,12 @@ private struct RowBar: View {
 func drawRun(_ c: inout Sketcher, _ row: TimelineModel.Row, nowNS: Int64, x: (Int64) -> Double, width: CGFloat, top: CGFloat, height h: CGFloat) {
     func px(_ t: Int64) -> CGFloat { width * min(1, max(0, x(t))) }
     let (color, radius, dashed) = (Palette.label(row.color), min(2, h / 4), StrokeStyle(lineWidth: 1, dash: [3, 2]))
-    if let from = row.waitFromNS {
-        Palette.hatch(&c, CGRect(x: px(from), y: top, width: px(row.runFromNS ?? row.toNS) - px(from), height: h), color)
-    }
-    if let run = row.runFromNS {
-        // A run of a second still shows.
-        c.fill(Path(roundedRect: CGRect(x: px(run), y: top, width: max(1.5, px(row.toNS) - px(run)), height: h), cornerRadius: radius), with: color)
-    }
+    let wait = row.waitFromNS.map { CGRect(x: px($0), y: top, width: px(row.runFromNS ?? row.toNS) - px($0), height: h) }
+    if let wait { Palette.hatch(&c, wait, color) }
+    // A run of a second still shows.
+    let run = row.runFromNS.map { CGRect(x: px($0), y: top, width: max(1.5, px(row.toNS) - px($0)), height: h) }
+    if let run { c.fill(Path(roundedRect: run, cornerRadius: radius), with: color) }
+    Palette.separate(&c, [wait, run].compactMap { $0 })
     if let end = row.forecastEndNS, x(nowNS) < 1 {
         let r = CGRect(x: px(nowNS), y: top, width: px(end) - px(nowNS), height: h).insetBy(dx: 0.5, dy: 0.5)
         var open = Path()

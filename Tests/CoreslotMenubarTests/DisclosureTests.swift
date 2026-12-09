@@ -75,7 +75,9 @@ import Testing
     // The hatching is broad bands, each half the part's height wide, rising left to right with no
     // gap between the two tones, cut to the part, and in step from one part to the next.
     // Mutation: bands 1.5 pt wide; red. Mutation: no cut to the part; red. Mutation: falling
-    // bands; red. Mutation: each part starts its bands afresh; red.
+    // bands; red. Mutation: each part starts its bands afresh; red. Mutation: start the bands at
+    // the part's left edge, losing the top-left one; red. Mutation: stop a band early, losing the
+    // bottom-right one; red. Mutation: swap the two tones, or drop the lighter one; red.
     @Test func theHatchingIsBroadBandsCutToThePart() {
         let bands = Palette.bands(CGRect(x: 0, y: 0, width: 60, height: 14))
         #expect(CGRect(x: 0, y: 0, width: 60, height: 14).insetBy(dx: -0.01, dy: -0.01).contains(bands.boundingRect))
@@ -83,6 +85,23 @@ import Testing
         #expect(bottom == (0..<28).map { $0 % 14 < 7 })
         #expect(bands.contains(CGPoint(x: 6.5, y: 10.4)) && !bands.contains(CGPoint(x: 0.5, y: 10.4)))
         #expect(Palette.bands(CGRect(x: 75, y: 0, width: 30, height: 14)).contains(CGPoint(x: 84.5, y: 13.9)))
+        #expect(bands.contains(CGPoint(x: 0.5, y: 0.5)) && bands.contains(CGPoint(x: 59.5, y: 13.9)))
+        var sketch = Sketcher(), rect = CGRect(x: 0, y: 0, width: 60, height: 14)
+        Palette.hatch(&sketch, rect, .cyan)
+        guard case .fill(let base, let light) = sketch.items.first, case .fill(let deep, let dark) = sketch.items.last else { Issue.record("not two fills"); return }
+        #expect(sketch.items.count == 2 && base == Path(rect) && light == .cyan.opacity(0.45) && deep == bands && dark == .cyan.opacity(0.65))
+    }
+
+    // Two parts side by side are parted by 1 pt of the background, taken from the wider of the two,
+    // so a part under 2 pt still shows; none between two parts under 3 pt, nor where they do not
+    // touch. Mutation: centre the line on the boundary; red. Mutation: always take it from the
+    // left part; red. Mutation: part two narrow parts; red. Mutation: part parts that do not
+    // touch; red. Mutation: keep the empty parts, doubling the line across one; red.
+    @Test func neighboursArePartedWithoutLosingANarrowPart() {
+        let r = { (x: CGFloat, w: CGFloat) in CGRect(x: x, y: 0, width: w, height: 4) }
+        #expect(Palette.separators([r(0, 40), r(40, 1.5), r(41.5, 0), r(41.5, 58.5)]) == [r(39, 1), r(41.5, 1)])
+        #expect(Palette.separators([r(0, 2), r(2, 2), r(10, 20)]).isEmpty)
+        #expect(Palette.separators([r(0, 40), r(40, 0), r(40, 60)]) == [r(40, 1)])
     }
 }
 

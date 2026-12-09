@@ -9,8 +9,10 @@ All notable changes to this project are recorded here. The format follows
 ### Changed
 
 - Hatching is broad bands rising left to right, each half the part's height wide, in two close
-  tones of the part's colour, where it was thin strokes: on the memory bar, its swatches and the
-  timeline.
+  tones of the part's colour, where it was thin strokes: on the memory bar and its swatches,
+  Docker's bar, the timeline and the popover's recent strip.
+- Two parts side by side on any of those bars are parted by a 1 pt line of the background, taken
+  from the wider of the two, so a part under 2 pt still shows.
 
 ## v0.3.0 (2026-12-09)
 
@@ -19,6 +21,8 @@ All notable changes to this project are recorded here. The format follows
 - Keep free for you: a slider in Settings, 0–100 % of this Mac's memory, through
   `coreslot memory <N>%`, and Reserved for you in the popover (coreslot 0.17 or later; an older
   one shows neither).
+- Under Reserved for you, while the reserve is above what is available: "Above the 9.4 GiB
+  available, so nothing new starts."
 
 ### Changed
 

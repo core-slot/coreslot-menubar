@@ -59,7 +59,8 @@ enum Palette {
         sketch.fill(bands(rect), with: color.opacity(0.65))
     }
 
-    /// The deeper tone's bands in `rect`, in step with every other part's at the same height.
+    /// The deeper tone's bands in `rect`, counted from the drawing's left edge, so that parts of one
+    /// bar at one height continue each other's bands.
     static func bands(_ rect: CGRect) -> Path {
         let h = rect.height
         var bands = Path()
@@ -71,6 +72,20 @@ enum Palette {
             x += h
         }
         return bands.intersection(Path(rect))
+    }
+
+    /// 1 pt of the background where two parts touch, taken from the wider of the two so that a part
+    /// under 2 pt still shows; none between two parts under 3 pt.
+    static func separators(_ parts: [CGRect]) -> [CGRect] {
+        let parts = parts.filter { $0.width > 0 }
+        return zip(parts, parts.dropFirst()).compactMap { a, b in
+            guard abs(a.maxX - b.minX) < 0.5, max(a.width, b.width) >= 3 else { return nil }
+            return a.width >= b.width ? CGRect(x: a.maxX - 1, y: a.minY, width: 1, height: a.height) : CGRect(x: b.minX, y: b.minY, width: 1, height: b.height)
+        }
+    }
+
+    static func separate(_ sketch: inout Sketcher, _ parts: [CGRect]) {
+        for s in separators(parts) { sketch.fill(Path(s), with: Color(nsColor: .windowBackgroundColor)) }
     }
 }
 
@@ -124,7 +139,7 @@ struct Sketch: View {
 
 /// What a `Sketch` draws: fills, strokes and text, in order.
 struct Sketcher {
-    fileprivate enum Item {
+    enum Item {
         case fill(Path, Color), stroke(Path, Color, StrokeStyle), text(Text, CGPoint)
 
         @ViewBuilder var view: some View {
@@ -136,7 +151,7 @@ struct Sketcher {
         }
     }
 
-    fileprivate var items: [Item] = []
+    fileprivate(set) var items: [Item] = []
 
     fileprivate static func items(_ draw: (inout Sketcher, CGSize) -> Void, _ size: CGSize) -> [Item] {
         var s = Sketcher()
