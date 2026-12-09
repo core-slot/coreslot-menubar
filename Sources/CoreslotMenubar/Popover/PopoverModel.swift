@@ -329,12 +329,15 @@ extension Store {
         // Every part says what it is under the pointer: a zone its own text, the others their legend
         // item's, a job's part on the split bar its row's.
         let legend = m.legend, jobs = m.jobs
+        let reserve = mem.reservePct == nil ? "reserve \(Formatting.gib(bar.segments.first { $0.kind == .reserve }?.mib ?? 0))"
+            : "Reserved for you \(Formatting.gib(mem.reserveMiB ?? 0))"
         let named = { (s: MemoryModel.Segment) -> MemoryModel.Segment in
             guard s.hover == nil else { return s }
             var s = s
             switch s.kind {
             case .hold, .holdReserved: s.hover = s.hold.flatMap { h in jobs.first { $0.index == h } }.map { "\($0.label): \($0.text)" }
             case .reserved: s.hover = legend.first { $0.kind == .used }?.text
+            case .reserve: s.hover = reserve
             default: s.hover = legend.first { $0.kind == s.kind }?.text
             }
             return s

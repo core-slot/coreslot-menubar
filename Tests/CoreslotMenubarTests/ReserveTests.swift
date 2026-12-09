@@ -9,6 +9,11 @@ private func mem(_ pct: Int, outside: Int = 29491) -> [String: Any] {
      "headroom_mib": 49152 - outside, "room_mib": 0, "outside_mib": outside, "outside_pct": outside * 100 / 49152]
 }
 
+/// Waits for `done`, five seconds at most.
+@MainActor private func until(_ done: () -> Bool) async {
+    for _ in 0..<500 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+}
+
 @MainActor @Suite struct ReserveTests {
     // Mutation: show the reserve's figure at 0 too; the line reads "0.0 GiB · 0 %", red. Mutation:
     // show it from a coreslot without `reserve_pct` (`Optional(… ?? 0)`); the older reading has a line, red.
@@ -64,6 +69,58 @@ private func mem(_ pct: Int, outside: Int = 29491) -> [String: Any] {
         #expect(Reserve.value(1, machineMiB: 128050) == "1 % · 1.25 GiB")
         #expect(Reserve.value(0, machineMiB: 49152) == "0 %")
         #expect(Reserve.value(30, machineMiB: nil) == "30 %")
+    }
+
+    // † Let go at 30, back at 20 while 30 is written, then the reading of 30: the knob stays at 20
+    // and 20 is written after. Mutation: skip a value the reading already has (the guard this
+    // replaced); 20 is never written and the knob goes to 30, red.
+    @Test func aMoveDuringTheWriteIsWrittenAfterIt() async {
+        let fake = FakeCoreslot()
+        fake.edit { $0["mem"] = mem(20) }
+        let store = fake.store()
+        await store.readOnce()
+        fake.holdsWrites.withLock { $0 = true }
+        store.askReserve(30)
+        await until { fake.calls.count == 1 }
+        store.askReserve(20)
+        fake.edit { $0["mem"] = mem(30) }
+        await store.readOnce()
+        #expect(store.reservePct == 30 && store.reserveAsked == 20)
+        fake.holdsWrites.withLock { $0 = false }
+        await until { !store.reserveWriting && fake.calls.count == 2 }
+        #expect(fake.calls == [["memory", "30%"], ["memory", "20%"]])
+        fake.edit { $0["mem"] = mem(20) }
+        await store.readOnce()
+        #expect(store.reserveAsked == nil && store.reservePct == 20)
+    }
+
+    // Steps in a row, as the keyboard makes, are one write of the last. A refused write gives the
+    // knob back to the reading. Mutation: write at once on every step; 25 and 26 are written, red.
+    // Mutation: keep the asked figure after a refusal; the knob stays at 40, red.
+    @Test func stepsAreOneWriteAndARefusalSnapsBack() async {
+        let fake = FakeCoreslot()
+        fake.edit { $0["mem"] = mem(0) }
+        let store = fake.store()
+        await store.readOnce()
+        (25...27).forEach(store.askReserve)
+        await until { !store.reserveWriting && !fake.calls.isEmpty }
+        #expect(fake.calls == [["memory", "27%"]])
+        fake.answer("memory", 64, stderr: "coreslot: usage")
+        store.askReserve(40)
+        await until { fake.calls.count == 2 && !store.reserveWriting }
+        #expect(store.reserveAsked == nil)
+    }
+
+    // The reserve's part of the bar says what it is: the reserve for you from 0.17, the old
+    // legend's words before. Mutation: drop its case; it says nothing, red.
+    @Test func theReservePartsHover() async {
+        let fake = FakeCoreslot()
+        let store = fake.store()
+        await store.readOnce()
+        #expect(store.live!.memory.segments.first { $0.kind == .reserve }?.hover == "reserve 8.0 GiB")
+        fake.edit { $0["mem"] = mem(20) }
+        await store.readOnce()
+        #expect(store.live!.memory.segments.first { $0.kind == .reserve }?.hover == "Reserved for you 9.6 GiB")
     }
 
     // The slider's figure is the reading's, kept while a reading has no `mem`. Mutation: clear it

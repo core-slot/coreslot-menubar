@@ -84,6 +84,12 @@ final class Store {
     /// The share of this Mac kept free for the person, from the last reading that gave it; kept
     /// while a reading has no `mem`, nil from a coreslot older than `coreslot memory <pct>%`.
     var reservePct: Int?
+    /// What the slider asks for, shown in place of the reading's figure until a reading shows the
+    /// value written, or the write is refused; the write in flight and the last value written.
+    var reserveAsked: Int?
+    var reserveWriting = false
+    @ObservationIgnored var reserveSent: Int?
+    @ObservationIgnored var reserveWrite: Task<Void, Never>?
     /// Chosen in Settings, off by default: the count of waiting jobs beside the glyph.
     var showsWaitingCount: Bool {
         didSet { defaults?.set(showsWaitingCount, forKey: Self.countKey) }
@@ -173,7 +179,8 @@ final class Store {
         (docker, dockerAt, dockerSource) = (nil, nil, nil)
         (lastSample, holdLiveSince) = (nil, nil)
         // An action in flight finishes into nothing: what it left pending goes with it.
-        (reserves, editing, moving, starting, drag, watchAsked, reservePct) = ([:], nil, nil, [], nil, nil, nil)
+        (reserves, editing, moving, starting, drag, watchAsked) = ([:], nil, nil, [], nil, nil)
+        (reservePct, reserveAsked, reserveSent) = (nil, nil, nil)
         transitions.restarted()
         start()
     }

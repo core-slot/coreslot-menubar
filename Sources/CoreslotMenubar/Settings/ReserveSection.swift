@@ -41,32 +41,45 @@ extension Store {
         await act(.reserve(pct: min(max(pct, 0), 100))) { done = $0 == .done }
         return done
     }
+
+    /// The slider moved: the latest value is written 0.4 s after the last move, one write at a time.
+    func askReserve(_ pct: Int) {
+        reserveAsked = pct
+        guard !reserveWriting else { return } // the write in flight is followed by this value
+        reserveWrite?.cancel()
+        reserveWrite = Task { try? await Task.sleep(for: .milliseconds(400)); if !Task.isCancelled { await writeReserve() } }
+    }
+
+    /// Writes until the latest value was sent; a refusal gives the knob back to the reading.
+    private func writeReserve() async {
+        reserveWriting = true
+        defer { reserveWriting = false }
+        while let want = reserveAsked, want != reserveSent {
+            reserveSent = want
+            guard await setReservePercent(want) else { return (reserveAsked, reserveSent) = (nil, nil) }
+        }
+    }
 }
 
-/// One slider, 0–100 %, once a reading gives the reserve; it is written when let go.
+/// One slider, 0–100 %, once a reading gives the reserve; a move is written as `askReserve` says.
 struct ReserveSection: View {
     let store: Store
-    @State private var pct = 0.0
 
     var body: some View {
         if let read = store.reservePct {
-            let mem = store.document?.mem
+            let (mem, pct) = (store.document?.mem, store.reserveAsked ?? read)
             Section {
-                LabeledContent("Keep free for you") { Text(Reserve.value(Int(pct), machineMiB: mem?.machineMiB)).monospacedDigit() }
-                Slider(value: Binding(get: { pct }, set: { pct = $0.rounded() }), in: 0...100) { Text("Keep free for you") } onEditingChanged: { editing in
-                    guard !editing, Int(pct) != store.reservePct else { return }
-                    Task { if await !store.setReservePercent(Int(pct)) { pct = Double(store.reservePct ?? 0) } }
-                }
-                .labelsHidden()
+                LabeledContent("Keep free for you") { Text(Reserve.value(pct, machineMiB: mem?.machineMiB)).monospacedDigit() }
+                Slider(value: Binding(get: { Double(pct) }, set: { store.askReserve(Int($0.rounded())) }), in: 0...100) { Text("Keep free for you") }
+                    .labelsHidden()
                 VStack(alignment: .leading, spacing: 8) {
                     Text("coreslot leaves this share of the Mac's memory to you and starts its commands only in the rest.")
-                    if let hint = Reserve.hint(mem, pct: Int(pct)) {
+                    if let hint = Reserve.hint(mem, pct: pct) {
                         Text("\(Text((try? AttributedString(markdown: hint.facts)) ?? AttributedString(hint.facts)))\(Text(hint.limit).foregroundStyle(hint.over ? .red : .secondary))")
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            .onChange(of: read, initial: true) { pct = Double(read) }
         }
     }
 }

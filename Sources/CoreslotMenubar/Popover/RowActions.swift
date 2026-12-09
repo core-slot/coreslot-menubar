@@ -139,7 +139,10 @@ extension Store {
     func settle(_ doc: StatusDocument?) {
         if watchAsked?.sent == true { watchAsked = nil }
         guard let doc else { return }
-        if let pct = doc.mem?.reservePct { reservePct = Int(pct) }
+        if let pct = doc.mem?.reservePct.map({ Int($0) }) {
+            reservePct = pct
+            if !reserveWriting, reserveAsked == pct, reserveSent == pct { (reserveAsked, reserveSent) = (nil, nil) }
+        }
         if moving?.sent == true || !doc.tickets.contains(where: { $0.id == moving?.id && $0.live }) { moving = nil }
         starting = starting.filter { id in
             doc.tickets.contains { $0.id == id && $0.live } && !doc.startRequests.contains { $0.ticket == id && $0.unanswered }

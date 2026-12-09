@@ -14,6 +14,8 @@ final class FakeCoreslot: Sendable {
     private let telemetry: URL
     /// What `status --json --docker` prints; nil answers as a coreslot that does not know it.
     private let docker = Mutex<Data?>(nil)
+    /// While true, a `memory` run waits: a write in flight.
+    let holdsWrites = Mutex(false)
     static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../CoreslotKitTests/Fixtures")
 
     /// `fixture`: a status document of the Kit's fixtures, `status-NAME.json`, read with its
@@ -56,6 +58,7 @@ final class FakeCoreslot: Sendable {
             case "report": return RunResult(exitCode: 1)
             case let word?:
                 recorded.withLock { $0.append(args) }
+                while word == "memory", holdsWrites.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(10)) }
                 return answers.withLock { $0[word] } ?? RunResult(exitCode: 0)
             case nil: return RunResult(exitCode: 64)
             }
