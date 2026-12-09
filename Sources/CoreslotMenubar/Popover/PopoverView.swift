@@ -85,8 +85,11 @@ struct PopoverView: View {
                     withAnimation { if lit == block { lit = nil } }
                 }
             }
+            if let reserve = live.reserve {
+                HStack { Text("Reserved for you"); Spacer(); Text(reserve).fontWeight(.semibold).monospacedDigit() }
+                    .font(.callout).padding(.horizontal, 14).padding(.top, 2)
+            }
             WatchLineView(line: live.watch, store: store)
-            if let line = live.memoryLevel { MemoryLevelLineView(line: line, store: store) }
             Divider()
             ListsSection(store: store, live: live)
             if let here { local(here) }

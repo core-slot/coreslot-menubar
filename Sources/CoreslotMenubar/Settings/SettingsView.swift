@@ -11,6 +11,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            ReserveSection(store: store)
             AppSection()
             BinarySection(store: store)
             StateDirSection(store: store)

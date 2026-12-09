@@ -12,7 +12,7 @@ import SwiftUI
 /// executable up to `Package.swift`. `--answer yes|no` answers every confirmation unseen and
 /// prints its text to stderr; with `--ask-stop LABEL` the first stoppable hold of that label is
 /// asked to stop once: together they drive a stop through the app's own path. `settings` shows
-/// Settings over the queue with launch at login as this copy finds it, and `settings-on`,
+/// Settings over the queue with launch at login as this copy finds it, `settings:VARIANT` over that variant, and `settings-on`,
 /// `settings-approval` and `settings-off` with the service's status shown as that. `--measure`
 /// runs the live app through phases and prints what each cost (see `measureIfAsked`).
 @MainActor
@@ -194,14 +194,16 @@ enum Present {
             }
         }),
         // Light, and 4 GiB more kept free: here, and on each machine of the list.
-        .init(name: "memory-level", fixture: "v2-busy", change: lightPlus4),
-        .init(name: "memory-level-machines", fixture: "v2-busy", change: lightPlus4, hosts: ["build-host", "test-host", "lab-host"]),
+        reserve(0), reserve(25), reserve(60),
     ]
 
-    /// As coreslot reports it on 48 GiB: 12 + 4 + 1 GiB kept free, the headroom 9 GiB larger, so the room stays 4.6 GiB.
-    private static let lightPlus4: @Sendable (inout [String: Any]) -> Void = {
-        $0["settings"] = ["level": "light", "level_source": "override", "share_mib": 12288, "reserve_extra_mib": 4096, "reserve_source": "override"]
-        edit(&$0, "mem") { $0.merge(["reserve_mib": 17408, "headroom_mib": 25216]) { $1 } }
+    /// A 48 GiB Mac with nothing running, as one read: 38.6 GiB used outside coreslot, the reserve at `pct`.
+    private static func reserve(_ pct: Int64) -> Variant {
+        let (machine, headroom, kept) = (Int64(49152), Int64(9619), 49152 * pct / 100)
+        return .init(name: "reserve-\(pct)", fixture: "idle", change: { $0["mem"] = [
+            "reserved_mib": 0, "free_mib": max(0, headroom - kept), "machine_mib": machine, "reserve_mib": kept, "reserve_pct": pct,
+            "headroom_mib": headroom, "room_mib": headroom - kept, "outside_mib": machine - headroom, "outside_pct": (machine - headroom) * 100 / machine,
+        ] })
     }
 
     /// The confirmations and a refusal, over the queue fixture. An alert draws only while it runs
@@ -232,7 +234,7 @@ enum Present {
         let chosen = list == "all" ? variants.map(\.name) + ["icons", "chips"] + timelines + settings.keys.sorted() : list.split(separator: ",").map(String.init)
         if chosen.filter(alerts.contains).count > 1 { fail("name one of \(alerts.joined(separator: ", ")) per launch") }
         for name in chosen where !["icons", "chips"].contains(name) && !alerts.contains(name) && timeline(name) == nil && settings[name] == nil
-            && !variants.contains(where: { $0.name == name }) {
+            && !variants.contains(where: { [$0.name, "settings:\($0.name)"].contains(name) }) {
             fail("no variant \(name); the variants are \(variants.map(\.name).joined(separator: ", ")), icons, chips, \(alerts.joined(separator: ", ")), \(settings.keys.sorted().joined(separator: ", ")), timeline[-15m|-1h|-6h|-24h][:VARIANT] and all")
         }
         let app = NSApplication.shared
@@ -254,10 +256,11 @@ enum Present {
                     continue
                 }
                 if alerts.contains(name) { continue }
-                if let state = settings[name] {
-                    let store = Store(feed: feed(variants.first { $0.name == "queue" }!, fixtures: fixtures, live: false))
+                let over = variants.first { "settings:\($0.name)" == name }
+                if settings[name] != nil || over != nil {
+                    let store = Store(feed: feed(over ?? variants.first { $0.name == "queue" }!, fixtures: fixtures, live: false))
                     await store.readOnce()
-                    show(SettingsView(store: store, loginItem: state.map { LoginItem(showing: $0) } ?? LoginItem()), kind: "settings", name: name, at: i)
+                    show(SettingsView(store: store, loginItem: (settings[name] ?? nil).map { LoginItem(showing: $0) } ?? LoginItem()), kind: "settings", name: name, at: i)
                     continue
                 }
                 if let (range, variant, back) = timeline(name) {

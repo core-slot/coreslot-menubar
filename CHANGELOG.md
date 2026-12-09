@@ -8,8 +8,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- The memory level per machine, Max, Medium or Light, and the memory kept free on top, under the
-  watchdog's line, through `coreslot memory` (coreslot 0.16 or later; an older one shows neither).
+- Keep free for you: a slider in Settings, 0–100 % of this Mac's memory, through
+  `coreslot memory <N>%`, and Reserved for you in the popover (coreslot 0.17 or later; an older
+  one shows neither).
 
 ## v0.2.3 (2026-12-02)
 
