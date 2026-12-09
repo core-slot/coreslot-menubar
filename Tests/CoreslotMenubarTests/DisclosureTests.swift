@@ -71,6 +71,19 @@ import Testing
                                            .zone(docker: false, index: 0), .zone(docker: true, index: 4), .docker, .compressed]
         #expect(plain.allSatisfy { !Palette.hatched($0) } && hatched.allSatisfy(Palette.hatched))
     }
+
+    // The hatching is broad bands, each half the part's height wide, rising left to right with no
+    // gap between the two tones, cut to the part, and in step from one part to the next.
+    // Mutation: bands 1.5 pt wide; red. Mutation: no cut to the part; red. Mutation: falling
+    // bands; red. Mutation: each part starts its bands afresh; red.
+    @Test func theHatchingIsBroadBandsCutToThePart() {
+        let bands = Palette.bands(CGRect(x: 0, y: 0, width: 60, height: 14))
+        #expect(CGRect(x: 0, y: 0, width: 60, height: 14).insetBy(dx: -0.01, dy: -0.01).contains(bands.boundingRect))
+        let bottom = stride(from: 0.5, through: 27.5, by: 1).map { bands.contains(CGPoint(x: $0, y: 13.9)) }
+        #expect(bottom == (0..<28).map { $0 % 14 < 7 })
+        #expect(bands.contains(CGPoint(x: 6.5, y: 10.4)) && !bands.contains(CGPoint(x: 0.5, y: 10.4)))
+        #expect(Palette.bands(CGRect(x: 75, y: 0, width: 30, height: 14)).contains(CGPoint(x: 84.5, y: 13.9)))
+    }
 }
 
 @Suite struct WindowBackgroundTests {

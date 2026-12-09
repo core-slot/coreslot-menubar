@@ -6,11 +6,25 @@ All notable changes to this project are recorded here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- Hatching is broad bands rising left to right, each half the part's height wide, in two close
+  tones of the part's colour, where it was thin strokes: on the memory bar, its swatches and the
+  timeline.
+
+## v0.3.0 (2026-12-09)
+
 ### Added
 
 - Keep free for you: a slider in Settings, 0–100 % of this Mac's memory, through
   `coreslot memory <N>%`, and Reserved for you in the popover (coreslot 0.17 or later; an older
   one shows neither).
+
+### Changed
+
+- The bar's legend no longer lists the reserve; its part of the bar names it under the pointer,
+  as "Reserved for you 12.0 GiB" (with an older coreslot, as the legend did).
+- The jobs' shortfall warning reads "Jobs hold 2.1 GiB more than is free".
 
 ## v0.2.3 (2026-12-02)
 

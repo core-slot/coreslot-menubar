@@ -184,7 +184,7 @@ struct TimelineStrip: View {
         }
         for r in strip.reasons {
             let rect = CGRect(x: px(r.fromNS), y: 0, width: max(1, px(r.toNS) - px(r.fromNS)), height: size.height)
-            // Over the plain waiting hatch beneath, which would cross its strokes.
+            // Over the plain waiting hatch beneath, whose bands would show through.
             context.fill(Path(rect), with: Color(nsColor: .windowBackgroundColor))
             Palette.hatch(&context, rect, reasonColor(Store.reasonKey(r.reason)))
         }

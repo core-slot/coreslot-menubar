@@ -51,25 +51,26 @@ enum Palette {
         }
     }
 
-    /// The one hatching: strokes rising left to right, 3 pt apart, over a faint fill of the same
-    /// colour, each stroke cut to the rectangle, half a stroke inside it.
+    /// The one hatching: broad bands rising left to right, each half the part's height wide, in two
+    /// close tones of the colour with no gap between them, cut to the part.
     static func hatch(_ sketch: inout Sketcher, _ rect: CGRect, _ color: Color) {
         guard rect.width > 0, rect.height > 0 else { return }
-        sketch.fill(Path(rect), with: color.opacity(0.18))
-        let r = rect.insetBy(dx: 0.5, dy: 0.5)
-        guard r.width > 0, r.height > 0 else { return }
-        var lines = Path()
-        var x = rect.minX - rect.height
-        while x < r.maxX {
-            // A stroke rises one point for each point it runs right, from (x, rect.maxY).
-            let (from, to) = (max(x + rect.maxY - r.maxY, r.minX), min(x + rect.maxY - r.minY, r.maxX))
-            if from < to {
-                lines.move(to: CGPoint(x: from, y: rect.maxY - (from - x)))
-                lines.addLine(to: CGPoint(x: to, y: rect.maxY - (to - x)))
-            }
-            x += 3
+        sketch.fill(Path(rect), with: color.opacity(0.45))
+        sketch.fill(bands(rect), with: color.opacity(0.65))
+    }
+
+    /// The deeper tone's bands in `rect`, in step with every other part's at the same height.
+    static func bands(_ rect: CGRect) -> Path {
+        let h = rect.height
+        var bands = Path()
+        var x = ((rect.minX - h) / h).rounded(.down) * h
+        while x < rect.maxX {
+            bands.addLines([CGPoint(x: x, y: rect.maxY), CGPoint(x: x + h / 2, y: rect.maxY),
+                            CGPoint(x: x + h / 2 + h, y: rect.minY), CGPoint(x: x + h, y: rect.minY)])
+            bands.closeSubpath()
+            x += h
         }
-        sketch.stroke(lines, with: color.opacity(0.85), lineWidth: 1)
+        return bands.intersection(Path(rect))
     }
 }
 
