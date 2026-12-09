@@ -26,8 +26,6 @@ struct PopoverModel {
         /// "While check runs, no new job starts", under the Running heading.
         let quietLine: String?
         let watch: WatchLine
-        /// Nil from a coreslot without `coreslot memory`.
-        let memoryLevel: MemoryLevelLine?
     }
 
     let level: String?
@@ -94,6 +92,8 @@ struct MemoryModel {
     var byJob: [Segment] = []
     var jobs: [JobRow] = []
     var legend: [LegendItem] = []
+    /// "Reserved for you": "9.6 GiB · 20 %" or "none"; nil from a coreslot without it.
+    var reserve: String?
     var shortfall: String?
     /// "Swap: 20.1 GiB on disk, compressed memory that did not fit in RAM" under the legend, from the outside scan, while swap is used.
     var swap: String?
@@ -291,7 +291,7 @@ extension Store {
             recordNote: remote == nil && off && !rows.isEmpty ? "coreslot's local record looks off, so no reasons or usual times are shown." : nil,
             strip: remote == nil ? strip(doc, recordOff: off) : RunStrip(startNS: 0, endNS: 1, nowNS: 0, rows: []), totals: totals,
             failure: (remote.map { $0.machine.note } ?? failure).flatMap { now < $0.until ? $0.text : nil },
-            quietLine: QuietLine.text(doc.holds), watch: watchLine(doc, remote), memoryLevel: memoryLevelLine(doc, remote))
+            quietLine: QuietLine.text(doc.holds), watch: watchLine(doc, remote))
     }
 
     private func memory(_ doc: StatusDocument, _ remote: Remote?) -> MemoryModel {
@@ -321,21 +321,23 @@ extension Store {
             case .docker: .docker
             case .coreslot: .used
             case .room: .room
-            case .reserve: .reserve
             }
             return .init(kind: kind, text: item.text)
         }
-        (m.shortfall, m.swap) = (bar.shortfall, outside?.swapLine)
+        (m.shortfall, m.swap, m.reserve) = (bar.shortfall, outside?.swapLine, Reserve.line(mem))
         (m.outsideMiB, m.next) = (bar.segments.first { $0.kind == .outside }?.mib ?? 0, OutsideList.next(doc))
         // Every part says what it is under the pointer: a zone its own text, the others their legend
         // item's, a job's part on the split bar its row's.
         let legend = m.legend, jobs = m.jobs
+        let reserve = mem.reservePct == nil ? "reserve \(Formatting.gib(bar.segments.first { $0.kind == .reserve }?.mib ?? 0))"
+            : "Reserved for you \(Formatting.gib(mem.reserveMiB ?? 0))"
         let named = { (s: MemoryModel.Segment) -> MemoryModel.Segment in
             guard s.hover == nil else { return s }
             var s = s
             switch s.kind {
             case .hold, .holdReserved: s.hover = s.hold.flatMap { h in jobs.first { $0.index == h } }.map { "\($0.label): \($0.text)" }
             case .reserved: s.hover = legend.first { $0.kind == .used }?.text
+            case .reserve: s.hover = reserve
             default: s.hover = legend.first { $0.kind == s.kind }?.text
             }
             return s

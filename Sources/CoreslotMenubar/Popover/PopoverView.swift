@@ -86,7 +86,6 @@ struct PopoverView: View {
                 }
             }
             WatchLineView(line: live.watch, store: store)
-            if let line = live.memoryLevel { MemoryLevelLineView(line: line, store: store) }
             Divider()
             ListsSection(store: store, live: live)
             if let here { local(here) }

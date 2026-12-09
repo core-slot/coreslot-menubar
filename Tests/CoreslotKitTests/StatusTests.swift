@@ -93,16 +93,15 @@ enum Fixture {
         #expect(decoded.holds.count == 2 && decoded.tickets.count == 2)
     }
 
-    // Mutation: decode `level` strictly (`try c.decode(MemoryLevel.self, …)`); "huge" fails the
-    // whole document, red. Mutation: read `share_mib` from `reserve_extra_mib`; red.
-    @Test func theSettingsObjectAndItsAbsence() throws {
-        let settings: [String: Any] = ["level": "light", "level_source": "override", "share_mib": 8192, "reserve_extra_mib": 4096, "reserve_source": "config"]
-        let set = try StatusDocument.decode(Fixture.data("status-v2-busy.json") { $0["settings"] = settings })
-        #expect(set.settings == StatusDocument.Settings(level: .light, shareMiB: 8192, reserveExtraMiB: 4096))
-        #expect(try StatusDocument.decode(Fixture.data("status-v2-busy.json")).settings == nil)
-        #expect(try StatusDocument.decode(Fixture.data("status-v2-busy.json") { $0["settings"] = NSNull() }).settings == nil)
-        let huge = try StatusDocument.decode(Fixture.data("status-v2-busy.json") { $0["settings"] = settings.merging(["level": "huge"]) { $1 } })
-        #expect(huge.settings == nil && huge.holds.count == set.holds.count && huge.mem == set.mem)
+    // Mutation: read `reserve_pct` without the 0–100 clamp; 140 reads 140, red. Mutation: read
+    // `outside_mib` from `reserve_mib`; red.
+    @Test func theReservePercentAndWhatIsOutside() throws {
+        let mem = { (pct: Int) in try StatusDocument.decode(Fixture.data("status-v2-busy.json") { doc in
+            doc["mem"] = (doc["mem"] as! [String: Any]).merging(["reserve_pct": pct, "outside_mib": 19456]) { $1 }
+        }).mem }
+        #expect(try mem(25)?.reservePct == 25 && mem(25)?.outsideMiB == 19456)
+        #expect(try mem(140)?.reservePct == 100)
+        #expect(try StatusDocument.decode(Fixture.data("status-v2-busy.json")).mem.map { [$0.reservePct, $0.outsideMiB] } == [nil, nil])
     }
 
     // Mutation: decode `cancel_requests` with `decode`, so it is required again; red.
