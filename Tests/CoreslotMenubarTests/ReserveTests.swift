@@ -142,15 +142,14 @@ private func mem(_ pct: Int, outside: Int = 29491) -> [String: Any] {
         #expect(!store.live!.memory.legend.contains { $0.kind == .reserve })
     }
 
-    // The reserve's part says what it is under the pointer, as its legend item does: the custom
-    // reserve from 0.17, an older coreslot's own reserve before, with no tip. Mutation: drop its
-    // case; it says nothing, red. Mutation: name it only from the reading's percent; red.
+    // The custom reserve's part says what it is under the pointer, as its legend item does. A
+    // coreslot without the percent draws no reserve, so it has one name. Mutation: drop its case;
+    // it says nothing, red. Mutation: draw it without the percent; red.
     @Test func theReservePartsHover() async {
         let fake = FakeCoreslot()
         let store = fake.store()
         await store.readOnce()
-        #expect(store.live!.memory.segments.first { $0.kind == .reserve }?.hover == "reserve 8.0 GiB")
-        #expect(store.live!.memory.legend.first { $0.kind == .reserve }.map { [$0.text, $0.help] } == ["reserve 8.0 GiB", nil])
+        #expect(!store.live!.memory.segments.contains { $0.kind == .reserve } && !store.live!.memory.legend.contains { $0.kind == .reserve })
         fake.edit { $0["mem"] = mem(20) }
         await store.readOnce()
         #expect(store.live!.memory.segments.first { $0.kind == .reserve }?.hover == "custom reserve 9.6 GiB")

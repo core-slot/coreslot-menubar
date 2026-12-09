@@ -340,7 +340,9 @@ extension Store {
         let short = bar.shortfallMiB != nil
         let colors = doc.holds.map { color($0.label) }
         let (outside, docker) = remote != nil ? (remoteList, nil) : (self.outside, DockerModel(dockerShown))
-        let segments = { MemoryModel.segments($0, machineMiB: machine, short: short, colors: colors, outside: outside, docker: docker) }
+        // The reserve is drawn as the custom reserve only: a coreslot without the percent draws none.
+        let custom = { (list: [MemoryBar.Segment]) in mem.reservePct == nil ? list.filter { $0.kind != .reserve } : list }
+        let segments = { MemoryModel.segments(custom($0), machineMiB: machine, short: short, colors: colors, outside: outside, docker: docker) }
         (m.segments, m.byJob) = (segments(bar.segments), segments(bar.byJob))
         m.jobs = MemoryBar.jobRows(doc.holds).map { .init(index: $0.index, color: colors[$0.index], label: $0.label, text: $0.text, note: $0.note) }
         m.inUse = Formatting.size(bar.segments.prefix { $0.kind != .reserved }.reduce(0) { $0 + $1.mib })
@@ -362,8 +364,7 @@ extension Store {
         let legend = m.legend, jobs = m.jobs
         // The part drawn, and past what is free the reserve set: "custom reserve 9.4 of 12.0 GiB".
         let (drawn, set) = (bar.segments.first { $0.kind == .reserve }?.mib ?? 0, mem.reserveMiB ?? 0)
-        let reserve = mem.reservePct == nil ? "reserve \(Formatting.gib(drawn))"
-            : "custom reserve " + (drawn < set ? "\(Formatting.gibNumber(drawn)) of \(Formatting.gib(set))" : Formatting.gib(set))
+        let reserve = "custom reserve " + (drawn < set ? "\(Formatting.gibNumber(drawn)) of \(Formatting.gib(set))" : Formatting.gib(set))
         let named = { (s: MemoryModel.Segment) -> MemoryModel.Segment in
             guard s.hover == nil else { return s }
             var s = s
@@ -375,7 +376,7 @@ extension Store {
             return s
         }
         (m.segments, m.byJob) = (m.segments.map(named), m.byJob.map(named))
-        if bar.segments.contains(where: { $0.kind == .reserve && $0.mib > 0 }) { m.legend.insert(.init(kind: .reserve, text: reserve, help: mem.reservePct.map { _ in Reserve.tip }), at: m.legend.firstIndex { $0.kind == .room } ?? m.legend.endIndex) }
+        if m.segments.contains(where: { $0.kind == .reserve && $0.fraction > 0 }) { m.legend.insert(.init(kind: .reserve, text: reserve, help: Reserve.tip), at: m.legend.firstIndex { $0.kind == .room } ?? m.legend.endIndex) }
         // The compressor's item, after outside's: it is part of it.
         if let text = outside?.compressedLegend(outsideMiB: m.outsideMiB), let i = m.legend.firstIndex(where: { $0.kind == .outside }) {
             m.legend.insert(.init(kind: .compressed, text: text), at: i + 1)

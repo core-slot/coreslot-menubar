@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Apple's system colours, split: the jobs' own, solid, and the rest's, hatched, so no job's
-/// colour is ever seen on anything else. A job's reserve beyond use is hatched in its own colour.
+/// Apple's system colours, split: the jobs' own, and the rest's, so no job's colour is ever seen on
+/// anything else. A job's reserve beyond use is a paler tone of its colour.
 enum Palette {
     /// The jobs' colours, solid, each label's in turn (`LabelColors`). Neither these nor their near
     /// twins (red for pink, teal for cyan) colour anything else.
     static let jobColors: [Color] = [.blue, .purple, .pink, .yellow]
-    /// coreslot's own, and its reserve's while there is room for it.
+    /// coreslot's use; what its jobs reserve is `reserved`.
     static let coreslot = Color.indigo
     /// Every zone's, hatched: outside's `Zone.named` largest, then Other's grey; Docker's take the
     /// same, in the same order, as the two blocks sit apart on the bar. Orange means memory is short

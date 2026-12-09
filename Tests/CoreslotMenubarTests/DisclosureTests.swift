@@ -65,12 +65,23 @@ import Testing
         // greys of 0.3.0's successor, systemGray and slate; red. Mutation: coreslot's reserved part
         // in its use's colour, or a job's; red.
         #expect(Set([Palette.fill(.outside), Palette.fill(.docker), Palette.fill(.reserve), Palette.fill(.zone(docker: true, index: Palette.otherIndex))]).count == 4)
-        let apart = { (a: UInt32, b: UInt32) in sqrt([16, 8, 0].map { pow(Double(Int(a >> $0 & 0xFF) - Int(b >> $0 & 0xFF)), 2) }.reduce(0, +)) }
-        #expect(apart(Palette.outsideHue.light, Palette.dockerHue.light) > 90 && apart(Palette.outsideHue.dark, Palette.dockerHue.dark) > 90)
+        func apart(_ a: UInt32, _ b: UInt32) -> Double {
+            var sum = 0.0
+            for shift: UInt32 in [16, 8, 0] {
+                let d = Double(Int((a >> shift) & 0xFF) - Int((b >> shift) & 0xFF))
+                sum += d * d
+            }
+            return sum.squareRoot()
+        }
+        #expect(apart(Palette.outsideHue.light, Palette.dockerHue.light) > 90)
+        #expect(apart(Palette.outsideHue.dark, Palette.dockerHue.dark) > 90)
         #expect(Palette.fill(.reserved(short: false)) != Palette.fill(.used) && Palette.fill(.holdReserved(color: 0)) != Palette.fill(.hold(color: 0)))
         // Free memory and the reserve are light in the dark too, so they read as room in both.
         // Mutation: the old dark green, or a dark grey reserve; red.
-        let luminance = { (v: UInt32) in 0.2126 * Double(v >> 16 & 0xFF) + 0.7152 * Double(v >> 8 & 0xFF) + 0.0722 * Double(v & 0xFF) }
+        func luminance(_ v: UInt32) -> Double {
+            let (r, g, b): (Double, Double, Double) = (Double((v >> 16) & 0xFF), Double((v >> 8) & 0xFF), Double(v & 0xFF))
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
         #expect([Palette.freeHue, Palette.reserveHue].allSatisfy { luminance($0.light) > 180 && luminance($0.dark) > 150 } && Palette.freeHue != Palette.reserveHue)
         #expect(jobs.isDisjoint(with: bar) && jobs.subtracting([.red]).isDisjoint(with: tones))
     }

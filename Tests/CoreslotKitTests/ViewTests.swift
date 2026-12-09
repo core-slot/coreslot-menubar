@@ -138,13 +138,14 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         #expect(bar.byJob.map(\.mib).dropFirst().prefix(2) == [10000, m.machineMiB! - m.headroomMiB! - 10000])
     }
 
-    // Mutation: give the drawn reserved width instead (`reservedMiB = reserved`); 0, red.
-    @Test func theReservedFigureIsUnclipped() throws {
+    // Under a shortfall the reserved part is cut to what free memory has beside the reserve.
+    // Mutation: draw the reserved figure unclipped; 2000, red.
+    @Test func theReservedPartIsCutToWhatIsFree() throws {
         let doc = try document("status-queue.json") {
             mem(&$0, "headroom_mib", 500); mem(&$0, "reserve_mib", 1024); mem(&$0, "room_mib", -2524)
         }
         let bar = try #require(MemoryBar(doc))
-        #expect(bar.reservedMiB == 2000 && bar.shortfallMiB == 2524)
+        #expect(bar.segments.first { $0.kind == .reserved }?.mib == 0 && bar.shortfallMiB == 2524)
     }
 
     @Test func noBarWithoutMem() throws {
@@ -171,7 +172,8 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
 
     // coreslot's use and its reserve beyond use are two items, the reserved one while its part is
     // drawn; one case throughout. Mutation: one coreslot item for both; red. Mutation: key the
-    // reserved item on `reservedMiB`, not on the part drawn; red. Mutation: keep the reserve's
+    // reserved item on its figure, not on the part drawn; red. Mutation: show the used item while
+    // only the reserved part is drawn; red. Mutation: keep the reserve's
     // item, which the popover adds; red. Mutation: a capitalised item; red.
     @Test func theLegend() throws {
         let doc = try document("status-v2-busy.json")
@@ -179,7 +181,9 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
             "outside 17.7 GiB", "Docker 5.5 GiB", "coreslot used 9.2 GiB", "coreslot reserved 3.0 GiB", "free for coreslot 4.6 GiB",
         ])
         let short = try #require(MemoryBar(try document("status-v2-busy.json") { mem(&$0, "headroom_mib", 8192); mem(&$0, "room_mib", -1000) }))
-        #expect(short.reservedMiB > 0 && short.legend().map(\.kind) == [.outside, .coreslot, .room])
+        #expect(short.legend().map(\.kind) == [.outside, .coreslot, .room])
+        let reserving = try #require(MemoryBar(try document("status-idle.json") { mem(&$0, "room_mib", 1000) }))
+        #expect(reserving.legend().map(\.kind) == [.outside, .reserved, .room])
         let idle = try #require(MemoryBar(try document("status-idle.json")))
         #expect(!idle.legend().contains { $0.kind == .coreslot || $0.kind == .docker })
     }

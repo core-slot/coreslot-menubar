@@ -9,16 +9,16 @@ menu bar and shows:
   has run;
 - what waits, in queue order, and why each one waits;
 - where the machine's memory is: everything outside coreslot and what it is made of, Docker's VM,
-  coreslot's commands and what they reserve beyond their use, the custom reserve kept free for you, and
-  what is free for coreslot;
+  coreslot's commands and what they reserve beyond their use, the custom reserve kept free for
+  you, and what is free for coreslot;
 - whether the watchdog may stop a command, and which it would stop first;
 - other machines, read over `ssh`;
 - the last minutes to hours as a timeline.
 
 The memory bar counts RAM. What coreslot manages is flat: each job in a colour of its own, what
 the jobs reserve and free memory; what it does not, outside, Docker and the custom reserve, is
-hatched in colours no job uses. Outside coreslot it shows the four largest apps, then Other, then the RAM macOS's
-compressor occupies;
+hatched in colours no job uses. Outside coreslot it shows the four largest apps, then Other, then
+the RAM macOS's compressor occupies;
 open, the outside block gives each app a bar of its memory in RAM and its compressed memory, the
 figure Activity Monitor's Compressed Memory column shows. That figure includes what of it is in
 swap, as macOS does not say per app what is in RAM and what is on disk; swap itself is a line

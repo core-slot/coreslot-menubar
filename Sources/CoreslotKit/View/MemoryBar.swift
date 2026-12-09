@@ -80,8 +80,6 @@ package struct MemoryBar: Sendable, Equatable {
     /// `-room_mib` when the holds reserve more than the machine offers; the reserved part is then
     /// cut to what free memory has.
     package let shortfallMiB: Int64?
-    /// `headroom_mib − reserve_mib − room_mib` unclipped: what coreslot's item says is reserved.
-    package let reservedMiB: Int64
     /// What everything outside coreslot leaves, while the reserve is above it: nothing new starts.
     package let availableMiB: Int64?
 
@@ -99,8 +97,7 @@ package struct MemoryBar: Sendable, Equatable {
         }
         let docker = dockerMiB.map { min(max(0, $0), left) }
         let reserveShown = min(reserve, free)
-        reservedMiB = headroom - reserve - room
-        let reserved = min(max(0, reservedMiB), free - reserveShown)
+        let reserved = min(max(0, headroom - reserve - room), free - reserveShown)
         var budget = reserved
         // Cut from the right under a shortfall: the last hold's part first.
         let grown = doc.holds.map { h in
@@ -135,7 +132,7 @@ package struct MemoryBar: Sendable, Equatable {
         let age = dockerAgeS.flatMap { $0 > 10 ? " · \($0) s ago" : nil } ?? ""
         return [LegendItem(kind: .outside, text: "outside \(g(mib(.outside)))")]
             + (segments.contains { $0.kind == .docker } ? [LegendItem(kind: .docker, text: "Docker \(g(mib(.docker)))" + age)] : [])
-            + (mib(.used) > 0 || mib(.reserved) > 0 ? [LegendItem(kind: .coreslot, text: "coreslot used \(g(mib(.used)))")] : [])
+            + (mib(.used) > 0 ? [LegendItem(kind: .coreslot, text: "coreslot used \(g(mib(.used)))")] : [])
             + (mib(.reserved) > 0 ? [LegendItem(kind: .reserved, text: "coreslot reserved \(g(mib(.reserved)))")] : [])
             + [LegendItem(kind: .room, text: "\(Words.freeForCoreslot) \(g(mib(.room)))")]
     }

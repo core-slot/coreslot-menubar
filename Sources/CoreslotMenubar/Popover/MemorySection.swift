@@ -127,7 +127,11 @@ struct MemorySection: View {
         .onChange(of: disclosures) { pointed = nil }
     }
 
-    private func toggleByJob() { withAnimation(Disclosures.animation(reduceMotion: reduceMotion)) { byJob.toggle() } }
+    /// The split changes the parts under the pointer: its text waits for it to move.
+    private func toggleByJob() {
+        pointed = nil
+        withAnimation(Disclosures.animation(reduceMotion: reduceMotion)) { byJob.toggle() }
+    }
 
     /// The place of the part at this fraction of the bar's width.
     private static func index(at x: Double, _ segments: [MemoryModel.Segment]) -> Int? {
@@ -188,7 +192,7 @@ private struct JobList: View {
     }
 }
 
-/// The whole machine left to right; the jobs, coreslot's use, free memory and the reserve plain, the rest hatched.
+/// The whole machine left to right; coreslot's parts and free memory flat, what it does not manage hatched.
 struct MemoryBarView: View {
     let segments: [MemoryModel.Segment]
     let hovered: Int?

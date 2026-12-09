@@ -111,7 +111,7 @@ enum Present {
         // A container job and a plain one beside Docker's VM: the main bar's Docker part and the
         // block, closed, then open.
         .init(name: "docker", fixture: "v2-docker", docker: { _ in }),
-        .init(name: "docker-open", fixture: "v2-docker", docker: { _ in }, dockerOpen: true),
+        .init(name: "docker-open", fixture: "v2-docker", change: custom, docker: { _ in }, dockerOpen: true),
         .init(name: "docker-many", docker: twelve, dockerOpen: true),
         .init(name: "docker-other-engine", docker: { edit(&$0, "docker") { $0["state"] = "other_engine" } }, dockerOpen: true),
         .init(name: "docker-not-running", docker: { edit(&$0, "docker") { d in
@@ -619,6 +619,7 @@ enum Present {
     /// "Force Quit…" show.
     private static func outside(_ name: String, open: Bool, otherOpen: Bool = false, headroomMiB: Int? = nil) -> Variant {
         .init(name: name, fixture: "v2-busy", change: { raw in
+            custom(&raw)
             edit(&raw, "tickets") { if $0["label"] as? String == "lint@web-app" { $0["need_mib"] = 8000 } }
             if let headroomMiB { edit(&raw, "mem") { $0["headroom_mib"] = headroomMiB } }
         }, docker: { _ in }, seed: { s in
@@ -627,6 +628,16 @@ enum Present {
                 _ = s.quitting.quit(row.app, alert: OutsideList.quitAlert(row, holds: [], containers: 0, vmMiB: nil), now: s.now.addingTimeInterval(-ago)) { _ in true }
             }
         }, outside: open, otherOpen: otherOpen)
+    }
+
+    /// A 0.17 reading's reserve, 16 % of the machine, from an older fixture's: what it no longer
+    /// keeps is free, so coreslot's reserved part stays as it was.
+    private nonisolated static func custom(_ raw: inout [String: Any]) {
+        edit(&raw, "mem") { m in
+            guard let machine = m["machine_mib"] as? Int, let old = m["reserve_mib"] as? Int, let room = m["room_mib"] as? Int, let free = m["free_mib"] as? Int else { return }
+            let kept = machine * 16 / 100
+            (m["reserve_pct"], m["reserve_mib"], m["room_mib"], m["free_mib"]) = (16, kept, room + old - kept, free + old - kept)
+        }
     }
 
     /// Edits the object at `key`, or each object of the array at `key`.
