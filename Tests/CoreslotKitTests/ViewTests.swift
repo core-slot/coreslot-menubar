@@ -68,7 +68,7 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         let bar = try #require(MemoryBar(doc))
         let m = try #require(doc.mem)
         #expect(Self.sum(bar.segments) == m.machineMiB && Self.sum(bar.byJob) == m.machineMiB)
-        #expect(bar.segments.last == MemoryBar.Segment(kind: .reserve, mib: m.reserveMiB!))
+        #expect(bar.segments.suffix(2).map(\.kind) == [.reserve, .room] && bar.segments.first { $0.kind == .reserve }?.mib == m.reserveMiB!)
         #expect(bar.segments.first { $0.kind == .room }?.mib == m.roomMiB)
         #expect(bar.shortfallMiB == nil)
         let held = doc.holds.reduce(0) { $0 + $1.footprintMiB }
@@ -87,7 +87,7 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         #expect(bar.segments.allSatisfy { $0.mib >= 0 })
         let shown = docker.map { min($0, 23778) }
         #expect(bar.segments == [.init(kind: .outside, mib: 23778 - (shown ?? 0))] + (shown.map { [.init(kind: .docker, mib: $0)] } ?? [])
-            + [.init(kind: .used, mib: 9374), .init(kind: .reserved, mib: 3118), .init(kind: .room, mib: 4690), .init(kind: .reserve, mib: 8192)])
+            + [.init(kind: .used, mib: 9374), .init(kind: .reserved, mib: 3118), .init(kind: .reserve, mib: 8192), .init(kind: .room, mib: 4690)])
     }
 
     // Mutation: interleave each hold's use and reserve (solid, hatch, solid, hatch); the in-use
@@ -95,8 +95,8 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
     @Test func theByJobSplitKeepsOneInUseBoundary() throws {
         let bar = try #require(MemoryBar(try document("status-v2-busy.json"), dockerMiB: 5632))
         #expect(bar.byJob.map(\.kind) == [.outside, .docker, .holdUsed(0), .holdUsed(1), .holdUsed(2),
-                                          .holdReserved(0), .holdReserved(1), .holdReserved(2), .room, .reserve])
-        #expect(bar.byJob.map(\.mib) == [18146, 5632, 3174, 1200, 5000, 1126, 848, 1144, 4690, 8192])
+                                          .holdReserved(0), .holdReserved(1), .holdReserved(2), .reserve, .room])
+        #expect(bar.byJob.map(\.mib) == [18146, 5632, 3174, 1200, 5000, 1126, 848, 1144, 8192, 4690])
         // In use ends where coreslot's use ends, in both bars.
         let inUse = { (s: [MemoryBar.Segment]) in s.prefix { if case .holdReserved = $0.kind { false } else { $0.kind != .reserved } } }
         #expect(Self.sum(inUse(bar.byJob)) == 49152 - 16000 && Self.sum(inUse(bar.segments)) == 49152 - 16000)
@@ -170,11 +170,12 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
     }
 
     // Mutation: name coreslot's use without its reserve; red. Mutation: keep the reserve's item,
-    // which the popover's Reserved for you line says; red.
+    // which the popover adds from the reading's percent; red. Mutation: the old "free for new
+    // commands"; red.
     @Test func theLegend() throws {
         let doc = try document("status-v2-busy.json")
         #expect(try #require(MemoryBar(doc, dockerMiB: 5632)).legend().map(\.text) == [
-            "outside 17.7 GiB", "Docker 5.5 GiB", "coreslot 9.2 GiB used + 3.0 GiB reserved", "free for new commands 4.6 GiB",
+            "outside 17.7 GiB", "Docker 5.5 GiB", "coreslot 9.2 GiB used + 3.0 GiB reserved", "Free for coreslot 4.6 GiB",
         ])
         let idle = try #require(MemoryBar(try document("status-idle.json")))
         #expect(!idle.legend().contains { $0.kind == .coreslot || $0.kind == .docker })

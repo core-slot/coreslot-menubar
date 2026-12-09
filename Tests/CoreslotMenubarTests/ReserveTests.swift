@@ -113,14 +113,16 @@ private func mem(_ pct: Int, outside: Int = 29491) -> [String: Any] {
 
     // The reserve's part of the bar says what it is: the reserve for you from 0.17, the old
     // legend's words before. Mutation: drop its case; it says nothing, red.
-    // The reserve is named in the legend, in its grey, while it keeps any memory. Mutation: never
-    // add it; red. Mutation: add it at 0 %; red.
+    // The reserve is named in the legend, in its grey, before free memory as on the bar, while it
+    // keeps any memory. Mutation: never add it; red. Mutation: add it at 0 %; red. Mutation: add
+    // it last; red.
     @Test func theLegendNamesTheReserve() async {
         let fake = FakeCoreslot()
         fake.edit { $0["mem"] = mem(20) }
         let store = fake.store()
         await store.readOnce()
-        #expect(store.live!.memory.legend.last.map { [$0.kind == .reserve, $0.text == "Reserved for you 9.6 GiB"] } == [true, true])
+        #expect(store.live!.memory.legend.suffix(2).map(\.kind) == [.reserve, .room])
+        #expect(store.live!.memory.legend.first { $0.kind == .reserve }?.text == "Reserved for you 9.6 GiB")
         fake.edit { $0["mem"] = mem(0) }
         await store.readOnce()
         #expect(!store.live!.memory.legend.contains { $0.kind == .reserve })

@@ -60,6 +60,9 @@ import Testing
         #expect(Palette.jobColors.count == 4 && Set(Palette.jobColors).count == 4)
         #expect(Palette.zoneColors.count == 5 && Set(Palette.zoneColors).count == 5 && Palette.zoneColors[Palette.otherIndex] == .gray)
         #expect(Palette.zoneColors.count == Zone.named + 1 && !(Palette.zoneColors + Palette.jobColors).contains(.orange))
+        // Closed, outside and Docker are two greys, apart from each other and from the reserve's.
+        // Mutation: Docker in Other's grey, as outside; red.
+        #expect(Set([Palette.fill(.outside), Palette.fill(.docker), Palette.fill(.reserve)]).count == 3)
         #expect(jobs.isDisjoint(with: bar) && jobs.subtracting([.red]).isDisjoint(with: tones))
     }
 
@@ -105,8 +108,9 @@ import Testing
     }
 
     // A closed block is one part of the bar in its own colour, named as its legend item; open, its
-    // zones. Mutation: never merge; red. Mutation: merge Docker's zones into outside's; red.
-    // Mutation: leave compressed memory apart; red. Mutation: keep a zone's text; red.
+    // zones, the VM's rest among them in a kind of its own. Mutation: never merge; red. Mutation:
+    // merge Docker's zones into outside's; red. Mutation: leave compressed memory apart; red.
+    // Mutation: keep a zone's text; red. Mutation: leave the open VM's rest in Docker's kind; red.
     @Test func aClosedBlockIsOnePart() {
         let parts: [(MemoryModel.Kind, Double, String)] = [(.zone(docker: false, index: 0), 0.2, "Safari"), (.compressed, 0.1, "compressed"),
             (.outside, 0.1, "outside 19.2 GiB"), (.zone(docker: true, index: 0), 0.05, "db"), (.docker, 0.05, "Docker 4.8 GiB"), (.used, 0.5, "coreslot")]
@@ -115,6 +119,7 @@ import Testing
         #expect(closed.map(\.kind) == [.outside, .docker, .used] && closed.map(\.id) == [0, 1, 2])
         #expect(closed.map(\.hover) == ["outside 19.2 GiB", "Docker 4.8 GiB", "coreslot"] && abs(closed[0].fraction - 0.4) < 1e-9)
         #expect(MemoryModel.collapsed(bar, outside: true, docker: false).map(\.kind) == [.zone(docker: false, index: 0), .compressed, .outside, .docker, .used])
+        #expect(MemoryModel.collapsed(bar, outside: false, docker: true).map(\.kind) == [.outside, .zone(docker: true, index: 0), .zone(docker: true, index: Palette.otherIndex), .used])
     }
 }
 

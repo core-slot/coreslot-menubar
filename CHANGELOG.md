@@ -14,8 +14,10 @@ All notable changes to this project are recorded here. The format follows
 - Two parts side by side on the memory bar, Docker's bar, the timeline and the recent strip are
   parted by a 1 pt gap, cut from the wider of the two, so a part under 2 pt still shows.
 - While the outside or the Docker block is closed, its part of the bar is one part in the colour
-  of its legend item; open, it shows its apps or containers. Compressed memory's legend item shows
-  while outside is open.
+  of its legend item, outside's grey or Docker's slate grey; open, it shows its apps or
+  containers. Compressed memory's legend item shows while outside is open.
+- The bar runs outside, Docker, coreslot's jobs, the reserve, then free memory, and the legend in
+  the same order. Free memory's legend item reads "Free for coreslot".
 - The legend names the reserve again, in its grey, while it keeps any memory: "Reserved for you
   12.0 GiB".
 

@@ -16,6 +16,8 @@ enum Palette {
     static let otherIndex = 4
     /// The containers on Docker's own bar; the VM itself is Other's grey there and on the main bar.
     static let docker = Color.teal
+    /// Docker's closed part on the main bar: a slate grey, apart from outside's and the reserve's.
+    static let dockerClosed = Hue(0x56626E, 0xAAB6C2).color
     /// Outside coreslot in the timeline's chart.
     static let outside = Color.secondary.opacity(0.55)
     /// The compressor's RAM: a grey darker than Other's in the light, lighter in the dark.
@@ -28,7 +30,8 @@ enum Palette {
     static func fill(_ kind: MemoryModel.Kind) -> Color {
         switch kind {
         case .hold(let c), .holdReserved(let c): label(c)
-        case .outside, .docker: zoneColors[otherIndex]
+        case .outside: zoneColors[otherIndex]
+        case .docker: dockerClosed
         case .zone(_, let i): zoneColors[i % zoneColors.count]
         case .compressed: compressed
         case .used: coreslot
