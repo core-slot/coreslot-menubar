@@ -193,7 +193,7 @@ enum Present {
                          "reason": "a round can stop no running command: each is the oldest, still learning, never stopped or marked do-not-stop"]) { $1 }
             }
         }),
-        // Light, and 4 GiB more kept free: here, and on each machine of the list.
+        // Idle, with this Mac's 48 GiB and 38.6 GiB outside coreslot: the reserve at 0, 25 and 60 %.
         reserve(0), reserve(25), reserve(60),
     ]
 
