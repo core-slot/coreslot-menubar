@@ -3,6 +3,8 @@ import SwiftUI
 
 /// The share of this Mac's memory coreslot keeps free for the person, as `status` reads it.
 enum Reserve {
+    /// How to change the custom reserve, under the pointer on its legend item and its part.
+    static let tip = "Kept free for you, never used by coreslot. Set it in Settings › Keep free for you."
     struct Hint: Equatable {
         /// What the outside uses and what is left to coreslot, with Markdown bold.
         let facts: String

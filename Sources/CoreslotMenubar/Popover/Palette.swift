@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Apple's system colours, split: the jobs' own, solid, and the rest's, hatched, so no job's
-/// colour is ever seen on anything else. A job's reserve beyond use is hatched in its own colour.
+/// Apple's system colours, split: the jobs' own, and the rest's, so no job's colour is ever seen on
+/// anything else. A job's reserve beyond use is a paler tone of its colour.
 enum Palette {
     /// The jobs' colours, solid, each label's in turn (`LabelColors`). Neither these nor their near
     /// twins (red for pink, teal for cyan) colour anything else.
     static let jobColors: [Color] = [.blue, .purple, .pink, .yellow]
-    /// coreslot's own, and its reserve's while there is room for it.
+    /// coreslot's use; what its jobs reserve is `reserved`.
     static let coreslot = Color.indigo
     /// Every zone's, hatched: outside's `Zone.named` largest, then Other's grey; Docker's take the
     /// same, in the same order, as the two blocks sit apart on the bar. Orange means memory is short
@@ -16,25 +16,36 @@ enum Palette {
     static let otherIndex = 4
     /// The containers on Docker's own bar; the VM itself is Other's grey there and on the main bar.
     static let docker = Color.teal
+    /// Outside's and Docker's closed parts on the main bar: a neutral grey and a steel blue-grey,
+    /// well apart, and apart from the reserve's grey and Other's, which an open block's rest takes.
+    static let outsideHue = Hue(0x5C5C61, 0x737378), dockerHue = Hue(0x6A93C8, 0x4F86D6)
+    static let (outsideClosed, dockerClosed) = (outsideHue.color, dockerHue.color)
+    /// What coreslot's jobs reserve beyond their use: a lighter indigo than its use.
+    static let reserved = Hue(0xA9A7EE, 0x9C9AF0).color
     /// Outside coreslot in the timeline's chart.
     static let outside = Color.secondary.opacity(0.55)
     /// The compressor's RAM: a grey darker than Other's in the light, lighter in the dark.
     static let compressed = Hue(0x48484A, 0xD1D1D6).color
-    /// Free for new commands: a light green, apart from the reserve's grey and the empty track.
-    static let free = Hue(0xC4E3C9, 0x34543B).color
+    /// Free for coreslot: a light green, apart from the reserve's grey and the empty track.
+    static let free = freeHue.color
+    /// Free memory and the reserve, the room on the bar: light in the dark as in the light.
+    static let freeHue = Hue(0xC4E3C9, 0xA9D3B0), reserveHue = Hue(0xB8B8BE, 0xC4C4CA)
+    static let reserve = reserveHue.color
 
     static func label(_ index: Int) -> Color { jobColors[index % jobColors.count] }
 
     static func fill(_ kind: MemoryModel.Kind) -> Color {
         switch kind {
-        case .hold(let c), .holdReserved(let c): label(c)
-        case .outside, .docker: zoneColors[otherIndex]
+        case .hold(let c): label(c)
+        case .holdReserved(let c): label(c).opacity(0.5)
+        case .outside: outsideClosed
+        case .docker: dockerClosed
         case .zone(_, let i): zoneColors[i % zoneColors.count]
         case .compressed: compressed
         case .used: coreslot
-        case .reserved(let short): short ? .orange : coreslot
+        case .reserved(let short): short ? .orange : reserved
         case .room: free
-        case .reserve: Color.gray.opacity(0.4)
+        case .reserve: reserve
         }
     }
 
@@ -43,33 +54,57 @@ enum Palette {
         if hatched(kind) { hatch(&sketch, rect, fill(kind)) } else { sketch.fill(Path(rect), with: fill(kind)) }
     }
 
-    /// Everything but a job's use, coreslot's, free memory and the reserve is hatched, one way.
+    /// Hatched is what coreslot does not manage: outside, Docker and the custom reserve; its own
+    /// parts and free memory are flat.
     static func hatched(_ kind: MemoryModel.Kind) -> Bool {
         switch kind {
-        case .hold, .used, .room, .reserve: false
-        case .holdReserved, .reserved, .outside, .zone, .docker, .compressed: true
+        case .hold, .holdReserved, .used, .reserved, .room: false
+        case .reserve, .outside, .zone, .docker, .compressed: true
         }
     }
 
-    /// The one hatching: strokes rising left to right, 3 pt apart, over a faint fill of the same
-    /// colour, each stroke cut to the rectangle, half a stroke inside it.
+    /// The one hatching: broad bands rising left to right, each half the part's height wide, in two
+    /// close tones of the colour with no gap between them, cut to the part.
     static func hatch(_ sketch: inout Sketcher, _ rect: CGRect, _ color: Color) {
         guard rect.width > 0, rect.height > 0 else { return }
-        sketch.fill(Path(rect), with: color.opacity(0.18))
-        let r = rect.insetBy(dx: 0.5, dy: 0.5)
-        guard r.width > 0, r.height > 0 else { return }
-        var lines = Path()
-        var x = rect.minX - rect.height
-        while x < r.maxX {
-            // A stroke rises one point for each point it runs right, from (x, rect.maxY).
-            let (from, to) = (max(x + rect.maxY - r.maxY, r.minX), min(x + rect.maxY - r.minY, r.maxX))
-            if from < to {
-                lines.move(to: CGPoint(x: from, y: rect.maxY - (from - x)))
-                lines.addLine(to: CGPoint(x: to, y: rect.maxY - (to - x)))
-            }
-            x += 3
+        sketch.fill(Path(rect), with: color.opacity(0.45))
+        sketch.fill(bands(rect), with: color.opacity(0.65))
+    }
+
+    /// The deeper tone's bands in `rect`, counted from the drawing's left edge, so that parts of one
+    /// bar at one height continue each other's bands.
+    static func bands(_ rect: CGRect) -> Path {
+        let h = rect.height
+        var bands = Path()
+        var x = ((rect.minX - h) / h).rounded(.down) * h
+        while x < rect.maxX {
+            bands.addLines([CGPoint(x: x, y: rect.maxY), CGPoint(x: x + h / 2, y: rect.maxY),
+                            CGPoint(x: x + h / 2 + h, y: rect.minY), CGPoint(x: x + h, y: rect.minY)])
+            bands.closeSubpath()
+            x += h
         }
-        sketch.stroke(lines, with: color.opacity(0.85), lineWidth: 1)
+        return bands.intersection(Path(rect))
+    }
+
+    /// `r` less what `cuts` cover, left to right.
+    static func minus(_ r: CGRect, _ cuts: [CGRect]) -> [CGRect] {
+        var (x, out) = (r.minX, [CGRect]())
+        for c in cuts.sorted(by: { $0.minX < $1.minX }) where c.maxX > x && c.minX < r.maxX {
+            if c.minX > x { out.append(CGRect(x: x, y: r.minY, width: c.minX - x, height: r.height)) }
+            x = max(x, c.maxX)
+        }
+        return x < r.maxX ? out + [CGRect(x: x, y: r.minY, width: r.maxX - x, height: r.height)] : out
+    }
+
+    /// The parts with a 1 pt gap where two touch, cut from the wider of the two so that a part under
+    /// 2 pt still shows; none between two parts under 3 pt.
+    static func parted(_ parts: [CGRect]) -> [CGRect] {
+        var out = parts
+        let shown = parts.indices.filter { parts[$0].width > 0 }
+        for (i, j) in zip(shown, shown.dropFirst()) where abs(parts[i].maxX - parts[j].minX) < 0.5 && max(parts[i].width, parts[j].width) >= 3 {
+            if parts[i].width >= parts[j].width { out[i].size.width -= 1 } else { (out[j].origin.x, out[j].size.width) = (out[j].minX + 1, out[j].width - 1) }
+        }
+        return out
     }
 }
 
@@ -123,7 +158,7 @@ struct Sketch: View {
 
 /// What a `Sketch` draws: fills, strokes and text, in order.
 struct Sketcher {
-    fileprivate enum Item {
+    enum Item {
         case fill(Path, Color), stroke(Path, Color, StrokeStyle), text(Text, CGPoint)
 
         @ViewBuilder var view: some View {
@@ -135,7 +170,7 @@ struct Sketcher {
         }
     }
 
-    fileprivate var items: [Item] = []
+    fileprivate(set) var items: [Item] = []
 
     fileprivate static func items(_ draw: (inout Sketcher, CGSize) -> Void, _ size: CGSize) -> [Item] {
         var s = Sketcher()

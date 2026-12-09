@@ -4,13 +4,13 @@ import Foundation
 /// through `SafeText`.
 package enum Words {
     /// The room a new command may take, by the same name in the header and in the legend.
-    package static let freeForNewCommands = "free for new commands"
+    package static let freeForCoreslot = "free for coreslot"
 
     /// The header's free memory: the room for new commands, and beside it the headroom it is
     /// taken from, what macOS can hand out now before coreslot's reserve and what the holds may
     /// still grow into: the machine's memory less the memory in use the header shows.
     package static func free(_ mem: StatusDocument.Mem) -> String {
-        let room = "\(Formatting.size(mem.freeMiB)) \(freeForNewCommands)"
+        let room = "\(Formatting.size(mem.freeMiB)) \(freeForCoreslot)"
         guard let headroom = mem.headroomMiB else { return room }
         return room + " of \(Formatting.size(min(max(0, headroom), mem.machineMiB ?? .max))) available"
     }

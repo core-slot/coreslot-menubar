@@ -9,15 +9,16 @@ menu bar and shows:
   has run;
 - what waits, in queue order, and why each one waits;
 - where the machine's memory is: everything outside coreslot and what it is made of, Docker's VM,
-  coreslot's commands and what they reserve beyond their use, what is free for new commands, and
-  the reserve coreslot keeps back;
+  coreslot's commands and what they reserve beyond their use, the custom reserve kept free for
+  you, and what is free for coreslot;
 - whether the watchdog may stop a command, and which it would stop first;
 - other machines, read over `ssh`;
 - the last minutes to hours as a timeline.
 
-The memory bar counts RAM. Each job has a colour of its own, solid; the rest is hatched in colours
-no job uses. Outside coreslot it shows the four largest apps, then Other, then the RAM macOS's
-compressor occupies;
+The memory bar counts RAM. What coreslot manages is flat: each job in a colour of its own, what
+the jobs reserve and free memory; what it does not, outside, Docker and the custom reserve, is
+hatched in colours no job uses. Outside coreslot it shows the four largest apps, then Other, then
+the RAM macOS's compressor occupies;
 open, the outside block gives each app a bar of its memory in RAM and its compressed memory, the
 figure Activity Monitor's Compressed Memory column shows. That figure includes what of it is in
 swap, as macOS does not say per app what is in RAM and what is on disk; swap itself is a line
@@ -30,7 +31,7 @@ commands, and the same on another machine. Withdrawing, stopping and quitting al
 Settings has one slider, **Keep free for you**: the share of this Mac's memory, 0–100 % and 0 by
 default, that coreslot leaves to you, written with `coreslot memory <N>%`. Under it, what
 everything outside coreslot uses now and how much that leaves. Raising it stops no running job;
-new ones wait. The popover shows it as **Reserved for you**. A coreslot before 0.17 shows neither.
+new ones wait. The popover shows it as **Custom reserve**. A coreslot before 0.17 shows neither.
 
 The app never writes into coreslot's state directory and opens no network connection of its own:
 it runs the `coreslot` binary it found and, for other machines, `/usr/bin/ssh`. Every number it

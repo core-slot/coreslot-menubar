@@ -44,7 +44,7 @@ struct MemorySection: View {
             // A line of its own: with the memory it is taken from, it does not fit beside the figure.
             if let free = model.free { Text(free).font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true) }
             if !model.segments.isEmpty {
-                let segments = byJob ? model.byJob : model.segments
+                let segments = MemoryModel.collapsed(byJob ? model.byJob : model.segments, outside: disclosures.outside.isOpen, docker: disclosures.docker.isOpen)
                 MemoryBarView(segments: segments, hovered: byJob ? hovered : nil, pressed: pressed)
                     .frame(height: 10)
                     .overlay {
@@ -63,19 +63,23 @@ struct MemorySection: View {
                         }
                     }
                     .overlay(alignment: .topLeading) { label(segments) }
+                    // The custom reserve's part tells how to change it, as its legend item does.
+                    .help(pointed.flatMap { $0 < segments.count && segments[$0].kind == .reserve ? model.legend.first { $0.kind == .reserve }?.help : nil } ?? "")
                     // Over the legend, which the label covers while the pointer is on the bar.
                     .zIndex(1)
                 FlowLayout {
-                    ForEach(model.legend) { item in
+                    // Compressed memory is a part of outside's only while it is open.
+                    ForEach(model.legend.filter { $0.kind != .compressed || disclosures.outside.isOpen }) { item in
                         let swatch = HStack(spacing: 4) {
                             Swatch(kind: item.kind).frame(width: 8, height: 8)
                             Text(item.text)
                         }
+                        .help(item.help ?? "")
                         if item.kind == .room {
                             // Nothing to open: held down, its part is lit on the bar.
                             swatch.contentShape(Rectangle())
                                 .gesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = item.kind }.onEnded { _ in pressed = nil })
-                        } else if item.kind == .used {
+                        } else if item.kind == .used || item.kind == .reserved(short: false) || item.kind == .reserved(short: true) {
                             Button { toggleByJob() } label: { swatch }
                                 .buttonStyle(.plain)
                                 .accessibilityHint(byJob ? "Hides each job's part" : "Shows each job's part")
@@ -95,7 +99,7 @@ struct MemorySection: View {
                 // Apart from the RAM legend by a disk glyph: swap is not RAM.
                 if let swap = model.swap { Label(swap, systemImage: "internaldrive").font(.caption).foregroundStyle(.secondary).monospacedDigit() }
             }
-            if let reserve = model.reserve { HStack { Text("Reserved for you"); Spacer(); Text(reserve).fontWeight(.semibold).monospacedDigit() }.font(.callout) }
+            if let reserve = model.reserve { HStack { Text("Custom reserve"); Spacer(); Text(reserve).fontWeight(.semibold).monospacedDigit() }.font(.callout) }
             if let shortfall = model.shortfall {
                 Label(shortfall, systemImage: "exclamationmark.triangle")
                     .font(.caption)
@@ -119,9 +123,15 @@ struct MemorySection: View {
             (pointed, pressed) = (pointsAtBar, pressesLegend)
         }
         .onDisappear { (byJob, hovered) = (false, nil) }
+        // A block opened or closed changes the parts under the pointer: its text waits for it to move.
+        .onChange(of: disclosures) { pointed = nil }
     }
 
-    private func toggleByJob() { withAnimation(Disclosures.animation(reduceMotion: reduceMotion)) { byJob.toggle() } }
+    /// The split changes the parts under the pointer: its text waits for it to move.
+    private func toggleByJob() {
+        pointed = nil
+        withAnimation(Disclosures.animation(reduceMotion: reduceMotion)) { byJob.toggle() }
+    }
 
     /// The place of the part at this fraction of the bar's width.
     private static func index(at x: Double, _ segments: [MemoryModel.Segment]) -> Int? {
@@ -182,7 +192,7 @@ private struct JobList: View {
     }
 }
 
-/// The whole machine left to right; the jobs, coreslot's use, free memory and the reserve plain, the rest hatched.
+/// The whole machine left to right; coreslot's parts and free memory flat, what it does not manage hatched.
 struct MemoryBarView: View {
     let segments: [MemoryModel.Segment]
     let hovered: Int?
@@ -193,9 +203,11 @@ struct MemoryBarView: View {
         Sketch { context, size in
             var x: CGFloat = 0
             var outlined: [CGRect] = []
-            for s in segments {
-                let rect = CGRect(x: x, y: 0, width: size.width * s.fraction, height: size.height)
-                x += rect.width
+            let parts = Palette.parted(segments.map { s in
+                defer { x += size.width * s.fraction }
+                return CGRect(x: x, y: 0, width: size.width * s.fraction, height: size.height)
+            })
+            for (s, rect) in zip(segments, parts) {
                 Palette.draw(&context, rect, s.kind)
                 if let hovered, s.hold == hovered, rect.width > 0 { outlined.append(rect) }
                 if let pressed, s.kind == pressed, rect.width > 0 {

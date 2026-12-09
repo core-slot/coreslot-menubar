@@ -79,7 +79,7 @@ private final class Reads: Sendable {
         #expect(live.memory.ofMachine == "of 48 GiB RAM in use")
         // A part with no zone says its legend item's words under the pointer.
         let room = try #require(live.memory.segments.first { $0.kind == .room }?.hover)
-        #expect(room == live.memory.legend.first { $0.kind == .room }?.text && room.hasPrefix("free for new commands"))
+        #expect(room == live.memory.legend.first { $0.kind == .room }?.text && room.hasPrefix("free for coreslot"))
         store.setVisible(.popover, false)
         #expect(store.outsideLoop == nil && store.outside == nil)
     }

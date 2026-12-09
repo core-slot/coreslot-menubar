@@ -6,11 +6,43 @@ All notable changes to this project are recorded here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- One rule for hatching: what coreslot does not manage is hatched (outside, Docker and the custom
+  reserve); coreslot's use, what its jobs reserve and free memory are flat. What the jobs reserve
+  is a lighter indigo than their use, orange under a shortfall.
+- Hatching is broad bands rising left to right, each half the part's height wide, in two close
+  tones of the part's colour, where it was thin strokes: on the memory bar and its swatches,
+  Docker's bar, the timeline and the popover's recent strip.
+- Two parts side by side on the memory bar, Docker's bar, the timeline and the recent strip are
+  parted by a clear 1 pt gap, cut from the wider of the two, so a part under 2 pt still shows.
+- While the outside or the Docker block is closed, its part of the bar is one part in the colour
+  of its legend item, outside's grey or Docker's blue-grey; open, it shows its apps or
+  containers. Compressed memory's legend item shows while outside is open.
+- The bar runs outside, Docker, coreslot's jobs, the custom reserve, then free memory, and the
+  legend in the same order, one item each, its swatch first, in lower case: "coreslot used 9.2
+  GiB", "coreslot reserved 3.0 GiB", "custom reserve 12.0 GiB", "free for coreslot 4.6 GiB". The
+  line above the bar reads "free for coreslot" too.
+- The reserve is the custom reserve: so named in the legend, under the pointer and in the line
+  under the bar, with how to set it under the pointer. Past what is free, its item says both
+  figures: "custom reserve 9.4 of 12.0 GiB".
+- Free memory's green is light in the dark appearance too, as is the custom reserve's hatched grey.
+
+## v0.3.0 (2026-12-09)
+
 ### Added
 
 - Keep free for you: a slider in Settings, 0–100 % of this Mac's memory, through
   `coreslot memory <N>%`, and Reserved for you in the popover (coreslot 0.17 or later; an older
   one shows neither).
+- Under Reserved for you, while the reserve is above what is available: "Above the 9.4 GiB
+  available, so nothing new starts."
+
+### Changed
+
+- The bar's legend no longer lists the reserve; its part of the bar names it under the pointer,
+  as "Reserved for you 12.0 GiB" (with an older coreslot, as the legend did).
+- The jobs' shortfall warning reads "Jobs hold 2.1 GiB more than is free".
 
 ## v0.2.3 (2026-12-02)
 

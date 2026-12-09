@@ -72,6 +72,8 @@ struct MemoryModel {
         var id: String { text }
         let kind: Kind
         let text: String
+        /// Under the pointer: how to change the custom reserve.
+        var help: String?
     }
 
     /// A row of the list under the split bar.
@@ -92,7 +94,7 @@ struct MemoryModel {
     var byJob: [Segment] = []
     var jobs: [JobRow] = []
     var legend: [LegendItem] = []
-    /// "Reserved for you": "9.6 GiB · 20 %" or "none"; nil from a coreslot without it.
+    /// "Custom reserve": "9.6 GiB · 20 %" or "none"; nil from a coreslot without it.
     var reserve: String?
     var shortfall: String?
     /// "Swap: 20.1 GiB on disk, compressed memory that did not fit in RAM" under the legend, from the outside scan, while swap is used.
@@ -133,6 +135,34 @@ struct MemoryModel {
         return parts.enumerated().map { i, p in
             Segment(id: i, kind: p.kind, fraction: Double(p.mib) / Double(max(1, machine)), hold: p.hold, hover: p.hover)
         }
+    }
+
+    /// The bar with each closed block one part in its own kind, named as its plain rest is; open, its
+    /// zones, its rest in Other's grey, as Docker's own bar draws the VM.
+    static func collapsed(_ segments: [Segment], outside: Bool, docker: Bool) -> [Segment] {
+        let zoned = { (d: Bool) in segments.contains { if case .zone(d, _) = $0.kind { true } else { false } } }
+        let (outsideZoned, dockerZoned) = (zoned(false), zoned(true))
+        let block = { (k: Kind) -> Kind? in
+            switch k {
+            case .outside, .zone(docker: false, _), .compressed: outside ? nil : .outside
+            case .docker, .zone(docker: true, _): docker ? nil : .docker
+            default: nil
+            }
+        }
+        var out: [Segment] = []
+        for s in segments {
+            guard let b = block(s.kind) else {
+                let rest = s.kind == .docker ? dockerZoned : s.kind == .outside && outsideZoned
+                out.append(rest ? Segment(id: 0, kind: .zone(docker: s.kind == .docker, index: Palette.otherIndex), fraction: s.fraction, hover: s.hover) : s)
+                continue
+            }
+            if let last = out.last, last.kind == b {
+                out[out.count - 1] = Segment(id: 0, kind: b, fraction: last.fraction + s.fraction, hover: s.kind == b ? s.hover : last.hover)
+            } else {
+                out.append(Segment(id: 0, kind: b, fraction: s.fraction, hover: s.kind == b ? s.hover : nil))
+            }
+        }
+        return out.enumerated().map { i, s in Segment(id: i, kind: s.kind, fraction: s.fraction, hold: s.hold, hover: s.hover) }
     }
 }
 
@@ -320,6 +350,7 @@ extension Store {
             case .outside: .outside
             case .docker: .docker
             case .coreslot: .used
+            case .reserved: .reserved(short: short)
             case .room: .room
             }
             return .init(kind: kind, text: item.text)
@@ -329,20 +360,21 @@ extension Store {
         // Every part says what it is under the pointer: a zone its own text, the others their legend
         // item's, a job's part on the split bar its row's.
         let legend = m.legend, jobs = m.jobs
-        let reserve = mem.reservePct == nil ? "reserve \(Formatting.gib(bar.segments.first { $0.kind == .reserve }?.mib ?? 0))"
-            : "Reserved for you \(Formatting.gib(mem.reserveMiB ?? 0))"
+        // The part drawn, and past what is free the reserve set: "custom reserve 9.4 of 12.0 GiB".
+        let (drawn, set) = (bar.segments.first { $0.kind == .reserve }?.mib ?? 0, mem.reserveMiB ?? 0)
+        let reserve = "custom reserve " + (drawn < set ? "\(Formatting.gibNumber(drawn)) of \(Formatting.gib(set))" : Formatting.gib(set))
         let named = { (s: MemoryModel.Segment) -> MemoryModel.Segment in
             guard s.hover == nil else { return s }
             var s = s
             switch s.kind {
             case .hold, .holdReserved: s.hover = s.hold.flatMap { h in jobs.first { $0.index == h } }.map { "\($0.label): \($0.text)" }
-            case .reserved: s.hover = legend.first { $0.kind == .used }?.text
             case .reserve: s.hover = reserve
             default: s.hover = legend.first { $0.kind == s.kind }?.text
             }
             return s
         }
         (m.segments, m.byJob) = (m.segments.map(named), m.byJob.map(named))
+        if m.segments.contains(where: { $0.kind == .reserve && $0.fraction > 0 }) { m.legend.insert(.init(kind: .reserve, text: reserve, help: mem.reservePct.map { _ in Reserve.tip }), at: m.legend.firstIndex { $0.kind == .room } ?? m.legend.endIndex) }
         // The compressor's item, after outside's: it is part of it.
         if let text = outside?.compressedLegend(outsideMiB: m.outsideMiB), let i = m.legend.firstIndex(where: { $0.kind == .outside }) {
             m.legend.insert(.init(kind: .compressed, text: text), at: i + 1)

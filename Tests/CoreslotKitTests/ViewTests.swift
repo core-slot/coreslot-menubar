@@ -68,7 +68,7 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         let bar = try #require(MemoryBar(doc))
         let m = try #require(doc.mem)
         #expect(Self.sum(bar.segments) == m.machineMiB && Self.sum(bar.byJob) == m.machineMiB)
-        #expect(bar.segments.last == MemoryBar.Segment(kind: .reserve, mib: m.reserveMiB!))
+        #expect(bar.segments.suffix(2).map(\.kind) == [.reserve, .room] && bar.segments.first { $0.kind == .reserve }?.mib == m.reserveMiB!)
         #expect(bar.segments.first { $0.kind == .room }?.mib == m.roomMiB)
         #expect(bar.shortfallMiB == nil)
         let held = doc.holds.reduce(0) { $0 + $1.footprintMiB }
@@ -87,7 +87,7 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         #expect(bar.segments.allSatisfy { $0.mib >= 0 })
         let shown = docker.map { min($0, 23778) }
         #expect(bar.segments == [.init(kind: .outside, mib: 23778 - (shown ?? 0))] + (shown.map { [.init(kind: .docker, mib: $0)] } ?? [])
-            + [.init(kind: .used, mib: 9374), .init(kind: .reserved, mib: 3118), .init(kind: .room, mib: 4690), .init(kind: .reserve, mib: 8192)])
+            + [.init(kind: .used, mib: 9374), .init(kind: .reserved, mib: 3118), .init(kind: .reserve, mib: 8192), .init(kind: .room, mib: 4690)])
     }
 
     // Mutation: interleave each hold's use and reserve (solid, hatch, solid, hatch); the in-use
@@ -95,8 +95,8 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
     @Test func theByJobSplitKeepsOneInUseBoundary() throws {
         let bar = try #require(MemoryBar(try document("status-v2-busy.json"), dockerMiB: 5632))
         #expect(bar.byJob.map(\.kind) == [.outside, .docker, .holdUsed(0), .holdUsed(1), .holdUsed(2),
-                                          .holdReserved(0), .holdReserved(1), .holdReserved(2), .room, .reserve])
-        #expect(bar.byJob.map(\.mib) == [18146, 5632, 3174, 1200, 5000, 1126, 848, 1144, 4690, 8192])
+                                          .holdReserved(0), .holdReserved(1), .holdReserved(2), .reserve, .room])
+        #expect(bar.byJob.map(\.mib) == [18146, 5632, 3174, 1200, 5000, 1126, 848, 1144, 8192, 4690])
         // In use ends where coreslot's use ends, in both bars.
         let inUse = { (s: [MemoryBar.Segment]) in s.prefix { if case .holdReserved = $0.kind { false } else { $0.kind != .reserved } } }
         #expect(Self.sum(inUse(bar.byJob)) == 49152 - 16000 && Self.sum(inUse(bar.segments)) == 49152 - 16000)
@@ -138,13 +138,14 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         #expect(bar.byJob.map(\.mib).dropFirst().prefix(2) == [10000, m.machineMiB! - m.headroomMiB! - 10000])
     }
 
-    // Mutation: give the drawn reserved width instead (`reservedMiB = reserved`); 0, red.
-    @Test func theReservedFigureIsUnclipped() throws {
+    // Under a shortfall the reserved part is cut to what free memory has beside the reserve.
+    // Mutation: draw the reserved figure unclipped; 2000, red.
+    @Test func theReservedPartIsCutToWhatIsFree() throws {
         let doc = try document("status-queue.json") {
             mem(&$0, "headroom_mib", 500); mem(&$0, "reserve_mib", 1024); mem(&$0, "room_mib", -2524)
         }
         let bar = try #require(MemoryBar(doc))
-        #expect(bar.reservedMiB == 2000 && bar.shortfallMiB == 2524)
+        #expect(bar.segments.first { $0.kind == .reserved }?.mib == 0 && bar.shortfallMiB == 2524)
     }
 
     @Test func noBarWithoutMem() throws {
@@ -169,13 +170,20 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         #expect(bar.segments.first { $0.kind == .reserved }?.mib == m.headroomMiB! - m.reserveMiB!)
     }
 
-    // Mutation: name coreslot's use without its reserve; red. Mutation: keep the reserve's item,
-    // which the popover's Reserved for you line says; red.
+    // coreslot's use and its reserve beyond use are two items, the reserved one while its part is
+    // drawn; one case throughout. Mutation: one coreslot item for both; red. Mutation: key the
+    // reserved item on its figure, not on the part drawn; red. Mutation: show the used item while
+    // only the reserved part is drawn; red. Mutation: keep the reserve's
+    // item, which the popover adds; red. Mutation: a capitalised item; red.
     @Test func theLegend() throws {
         let doc = try document("status-v2-busy.json")
         #expect(try #require(MemoryBar(doc, dockerMiB: 5632)).legend().map(\.text) == [
-            "outside 17.7 GiB", "Docker 5.5 GiB", "coreslot 9.2 GiB used + 3.0 GiB reserved", "free for new commands 4.6 GiB",
+            "outside 17.7 GiB", "Docker 5.5 GiB", "coreslot used 9.2 GiB", "coreslot reserved 3.0 GiB", "free for coreslot 4.6 GiB",
         ])
+        let short = try #require(MemoryBar(try document("status-v2-busy.json") { mem(&$0, "headroom_mib", 8192); mem(&$0, "room_mib", -1000) }))
+        #expect(short.legend().map(\.kind) == [.outside, .coreslot, .room])
+        let reserving = try #require(MemoryBar(try document("status-idle.json") { mem(&$0, "room_mib", 1000) }))
+        #expect(reserving.legend().map(\.kind) == [.outside, .reserved, .room])
         let idle = try #require(MemoryBar(try document("status-idle.json")))
         #expect(!idle.legend().contains { $0.kind == .coreslot || $0.kind == .docker })
     }
@@ -215,17 +223,18 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
 
 @Suite struct WordsTests {
     // Mutation: leave out the headroom, or give `free_mib` or the unclamped headroom as it; red.
+    // Mutation: the old "free for new commands"; red.
     @Test func theFreeMemoryAndWhatItIsTakenFrom() throws {
         let doc = try document("status-queue.json") { raw in
             mem(&raw, "free_mib", 0)
             mem(&raw, "headroom_mib", 15_616)
             mem(&raw, "machine_mib", 49_152)
         }
-        #expect(Words.free(try #require(doc.mem)) == "0 MiB free for new commands of 15.3 GiB available")
+        #expect(Words.free(try #require(doc.mem)) == "0 MiB free for coreslot of 15.3 GiB available")
         let below = try document("status-queue.json") { mem(&$0, "free_mib", 0); mem(&$0, "headroom_mib", -300) }
-        #expect(Words.free(try #require(below.mem)) == "0 MiB free for new commands of 0 MiB available")
+        #expect(Words.free(try #require(below.mem)) == "0 MiB free for coreslot of 0 MiB available")
         let older = try document("status-queue.json") { mem(&$0, "headroom_mib", NSNull()) }
-        #expect(Words.free(try #require(older.mem)) == "\(Formatting.size(older.mem!.freeMiB)) free for new commands")
+        #expect(Words.free(try #require(older.mem)) == "\(Formatting.size(older.mem!.freeMiB)) free for coreslot")
     }
 
     // The idle fixture has no hold; the queue fixture has two.
