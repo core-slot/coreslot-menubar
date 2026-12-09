@@ -16,13 +16,28 @@ private func mem(_ pct: Int, outside: Int = 29491) -> [String: Any] {
         let fake = FakeCoreslot()
         let store = fake.store()
         await store.readOnce()
-        #expect(store.live!.reserve == nil)
+        #expect(store.live!.memory.reserve == nil)
         fake.edit { $0["mem"] = mem(0) }
         await store.readOnce()
-        #expect(store.live!.reserve == "none")
+        #expect(store.live!.memory.reserve == "none")
         fake.edit { $0["mem"] = mem(20) }
         await store.readOnce()
-        #expect(store.live!.reserve == "9.6 GiB · 20 %")
+        #expect(store.live!.memory.reserve == "9.6 GiB · 20 %")
+    }
+
+    // One warning, the reserve's, while it is above what the outside leaves; the jobs' own while
+    // they alone are short. Mutation: put the jobs' warning first (`shortfallMiB.map … ?? …`); the
+    // 25 % reading says the jobs', red. Mutation: never say the reserve is above; red.
+    @Test func aboveWhatIsAvailable() async {
+        let fake = FakeCoreslot()
+        fake.edit { $0["mem"] = mem(25, outside: 39533).merging(["room_mib": 9619 - 12288]) { $1 } }
+        let store = fake.store()
+        await store.readOnce()
+        #expect(store.live!.memory.shortfall == "Above the 9.4 GiB available, so nothing new starts.")
+        fake.edit { $0["mem"] = ["reserved_mib": 12492, "free_mib": 0, "machine_mib": 49152, "reserve_mib": 0, "reserve_pct": 0,
+                                 "headroom_mib": 10000, "room_mib": -2492, "outside_mib": 29778, "outside_pct": 60] }
+        await store.readOnce()
+        #expect(store.live!.memory.shortfall == "Jobs hold 2.4 GiB more than is free")
     }
 
     // 29491 of 49152 MiB outside is 59.99 %: 19661 MiB, 40 %, is left. Mutation: take what is left

@@ -111,7 +111,7 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         #expect(Self.sum(bar.byJob) == 49152)
         #expect(bar.byJob.filter { if case .holdReserved = $0.kind { true } else { false } }.map(\.mib) == [1126, 682, 0])
         #expect(bar.segments.first { $0.kind == .reserved }?.mib == 1808)
-        #expect(bar.shortfall == "Reserved 3.0 GiB, 1.3 GiB short")
+        #expect(bar.shortfall == "Jobs hold 1.3 GiB more than is free")
     }
 
     // What the holds reserve may fall short of what the document says is reserved: the rest is
@@ -169,11 +169,12 @@ private func mem(_ raw: inout [String: Any], _ key: String, _ value: Any) {
         #expect(bar.segments.first { $0.kind == .reserved }?.mib == m.headroomMiB! - m.reserveMiB!)
     }
 
-    // Mutation: name coreslot's use without its reserve; red.
+    // Mutation: name coreslot's use without its reserve; red. Mutation: keep the reserve's item,
+    // which the popover's Reserved for you line says; red.
     @Test func theLegend() throws {
         let doc = try document("status-v2-busy.json")
         #expect(try #require(MemoryBar(doc, dockerMiB: 5632)).legend().map(\.text) == [
-            "outside 17.7 GiB", "Docker 5.5 GiB", "coreslot 9.2 GiB used + 3.0 GiB reserved", "free for new commands 4.6 GiB", "reserve 8.0 GiB",
+            "outside 17.7 GiB", "Docker 5.5 GiB", "coreslot 9.2 GiB used + 3.0 GiB reserved", "free for new commands 4.6 GiB",
         ])
         let idle = try #require(MemoryBar(try document("status-idle.json")))
         #expect(!idle.legend().contains { $0.kind == .coreslot || $0.kind == .docker })

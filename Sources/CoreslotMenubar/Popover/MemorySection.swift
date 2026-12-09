@@ -71,7 +71,7 @@ struct MemorySection: View {
                             Swatch(kind: item.kind).frame(width: 8, height: 8)
                             Text(item.text)
                         }
-                        if item.kind == .room || item.kind == .reserve {
+                        if item.kind == .room {
                             // Nothing to open: held down, its part is lit on the bar.
                             swatch.contentShape(Rectangle())
                                 .gesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = item.kind }.onEnded { _ in pressed = nil })
@@ -95,6 +95,7 @@ struct MemorySection: View {
                 // Apart from the RAM legend by a disk glyph: swap is not RAM.
                 if let swap = model.swap { Label(swap, systemImage: "internaldrive").font(.caption).foregroundStyle(.secondary).monospacedDigit() }
             }
+            if let reserve = model.reserve { HStack { Text("Reserved for you"); Spacer(); Text(reserve).fontWeight(.semibold).monospacedDigit() }.font(.callout) }
             if let shortfall = model.shortfall {
                 Label(shortfall, systemImage: "exclamationmark.triangle")
                     .font(.caption)
