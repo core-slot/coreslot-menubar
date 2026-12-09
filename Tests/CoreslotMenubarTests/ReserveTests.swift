@@ -113,6 +113,18 @@ private func mem(_ pct: Int, outside: Int = 29491) -> [String: Any] {
 
     // The reserve's part of the bar says what it is: the reserve for you from 0.17, the old
     // legend's words before. Mutation: drop its case; it says nothing, red.
+    // coreslot's item shows the reserved part's hatched swatch beside its own while the jobs
+    // reserve anything. Mutation: no second swatch; red. Mutation: always one; red.
+    @Test func coreslotsItemShowsItsReservedPart() async {
+        let fake = FakeCoreslot()
+        let store = fake.store()
+        await store.readOnce()
+        #expect(store.live!.memory.legend.first { $0.kind == .used }?.also == .reserved(short: false))
+        fake.edit { var m = mem(20); m["room_mib"] = 49152 - 29491 - 9830; $0["mem"] = m }
+        await store.readOnce()
+        #expect(store.live!.memory.legend.first { $0.kind == .used }.map { $0.also == nil } == true)
+    }
+
     // The reserve is named in the legend, in its grey, before free memory as on the bar, while it
     // keeps any memory. Mutation: never add it; red. Mutation: add it at 0 %; red. Mutation: add
     // it last; red.
@@ -128,11 +140,14 @@ private func mem(_ pct: Int, outside: Int = 29491) -> [String: Any] {
         #expect(!store.live!.memory.legend.contains { $0.kind == .reserve })
     }
 
+    // Wherever the reserve's part is drawn, the legend names it in the same words, an older
+    // coreslot's too. Mutation: name it only from the reading's percent; red.
     @Test func theReservePartsHover() async {
         let fake = FakeCoreslot()
         let store = fake.store()
         await store.readOnce()
         #expect(store.live!.memory.segments.first { $0.kind == .reserve }?.hover == "reserve 8.0 GiB")
+        #expect(store.live!.memory.legend.first { $0.kind == .reserve }?.text == "reserve 8.0 GiB")
         fake.edit { $0["mem"] = mem(20) }
         await store.readOnce()
         #expect(store.live!.memory.segments.first { $0.kind == .reserve }?.hover == "Reserved for you 9.6 GiB")

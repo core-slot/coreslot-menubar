@@ -72,6 +72,8 @@ struct MemoryModel {
         var id: String { text }
         let kind: Kind
         let text: String
+        /// A second swatch beside the first: coreslot's reserved part, hatched, while the jobs reserve any.
+        var also: Kind?
     }
 
     /// A row of the list under the split bar.
@@ -347,7 +349,7 @@ extension Store {
             case .coreslot: .used
             case .room: .room
             }
-            return .init(kind: kind, text: item.text)
+            return .init(kind: kind, text: item.text, also: kind == .used && bar.reservedMiB > 0 ? .reserved(short: short) : nil)
         }
         (m.shortfall, m.swap, m.reserve) = (bar.shortfall, outside?.swapLine, Reserve.line(mem))
         (m.outsideMiB, m.next) = (bar.segments.first { $0.kind == .outside }?.mib ?? 0, OutsideList.next(doc))
@@ -368,7 +370,7 @@ extension Store {
             return s
         }
         (m.segments, m.byJob) = (m.segments.map(named), m.byJob.map(named))
-        if (mem.reservePct ?? 0) > 0 { m.legend.insert(.init(kind: .reserve, text: reserve), at: m.legend.firstIndex { $0.kind == .room } ?? m.legend.endIndex) }
+        if bar.segments.contains(where: { $0.kind == .reserve && $0.mib > 0 }) { m.legend.insert(.init(kind: .reserve, text: reserve), at: m.legend.firstIndex { $0.kind == .room } ?? m.legend.endIndex) }
         // The compressor's item, after outside's: it is part of it.
         if let text = outside?.compressedLegend(outsideMiB: m.outsideMiB), let i = m.legend.firstIndex(where: { $0.kind == .outside }) {
             m.legend.insert(.init(kind: .compressed, text: text), at: i + 1)

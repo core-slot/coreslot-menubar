@@ -23,7 +23,9 @@ enum Palette {
     /// The compressor's RAM: a grey darker than Other's in the light, lighter in the dark.
     static let compressed = Hue(0x48484A, 0xD1D1D6).color
     /// Free for new commands: a light green, apart from the reserve's grey and the empty track.
-    static let free = Hue(0xC4E3C9, 0x34543B).color
+    static let free = freeHue.color
+    /// Free memory and the reserve, the room on the bar: light in the dark as in the light.
+    static let freeHue = Hue(0xC4E3C9, 0xA9D3B0), reserveHue = Hue(0xD3D3D7, 0xC4C4CA)
 
     static func label(_ index: Int) -> Color { jobColors[index % jobColors.count] }
 
@@ -37,7 +39,7 @@ enum Palette {
         case .used: coreslot
         case .reserved(let short): short ? .orange : coreslot
         case .room: free
-        case .reserve: Color.gray.opacity(0.4)
+        case .reserve: reserveHue.color
         }
     }
 

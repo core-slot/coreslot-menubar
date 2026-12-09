@@ -70,6 +70,7 @@ struct MemorySection: View {
                     ForEach(model.legend.filter { $0.kind != .compressed || disclosures.outside.isOpen }) { item in
                         let swatch = HStack(spacing: 4) {
                             Swatch(kind: item.kind).frame(width: 8, height: 8)
+                            if let also = item.also { Swatch(kind: also).frame(width: 8, height: 8) }
                             Text(item.text)
                         }
                         if item.kind == .room {

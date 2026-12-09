@@ -63,6 +63,10 @@ import Testing
         // Closed, outside and Docker are two greys, apart from each other and from the reserve's.
         // Mutation: Docker in Other's grey, as outside; red.
         #expect(Set([Palette.fill(.outside), Palette.fill(.docker), Palette.fill(.reserve)]).count == 3)
+        // Free memory and the reserve are light in the dark too, so they read as room in both.
+        // Mutation: the old dark green, or a dark grey reserve; red.
+        let luminance = { (v: UInt32) in 0.2126 * Double(v >> 16 & 0xFF) + 0.7152 * Double(v >> 8 & 0xFF) + 0.0722 * Double(v & 0xFF) }
+        #expect([Palette.freeHue, Palette.reserveHue].allSatisfy { luminance($0.light) > 180 && luminance($0.dark) > 150 } && Palette.freeHue != Palette.reserveHue)
         #expect(jobs.isDisjoint(with: bar) && jobs.subtracting([.red]).isDisjoint(with: tones))
     }
 

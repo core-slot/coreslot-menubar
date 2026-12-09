@@ -17,9 +17,13 @@ All notable changes to this project are recorded here. The format follows
   of its legend item, outside's grey or Docker's slate grey; open, it shows its apps or
   containers. Compressed memory's legend item shows while outside is open.
 - The bar runs outside, Docker, coreslot's jobs, the reserve, then free memory, and the legend in
-  the same order. Free memory's legend item reads "Free for coreslot".
-- The legend names the reserve again, in its grey, while it keeps any memory: "Reserved for you
-  12.0 GiB".
+  the same order. Free memory reads "Free for coreslot" in the legend and "free for coreslot" in
+  the line above the bar.
+- coreslot's legend item shows its reserved part's hatched swatch beside its own while the jobs
+  reserve any memory, and the reserve's item shows wherever its part is drawn.
+- Free memory's green and the reserve's grey are light in the dark appearance too, the lightest
+  parts of the bar in both.
+- The legend names the reserve again, in its grey: "Reserved for you 12.0 GiB".
 
 ## v0.3.0 (2026-12-09)
 

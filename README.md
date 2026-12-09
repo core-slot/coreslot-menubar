@@ -9,8 +9,8 @@ menu bar and shows:
   has run;
 - what waits, in queue order, and why each one waits;
 - where the machine's memory is: everything outside coreslot and what it is made of, Docker's VM,
-  coreslot's commands and what they reserve beyond their use, what is free for new commands, and
-  the reserve coreslot keeps back;
+  coreslot's commands and what they reserve beyond their use, the reserve kept free for you, and
+  what is free for coreslot;
 - whether the watchdog may stop a command, and which it would stop first;
 - other machines, read over `ssh`;
 - the last minutes to hours as a timeline.
